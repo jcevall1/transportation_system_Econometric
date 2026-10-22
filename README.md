@@ -1,4 +1,4 @@
-# Two-patch road and rail dynamics in Julia
+# Two-patch road and rail dynamics 
 
 A Julia simulation of a residential patch and a commercial patch connected by **two directional road corridors and two directional rail links**. Link 1 carries trips from residential to commercial; link 2 carries the reverse direction. People can remain in a patch, drive, wait at a station, or ride a train. Cars are parked in a patch or traveling on a corridor.
 
@@ -8,7 +8,7 @@ Here **density means a dimensionless proportion**, not people per area, vehicles
 
 ## Run
 
-Use Julia 1.10 or newer. The model and plotting driver use Julia and standard libraries only; no Julia package downloads are required. Figures are rendered by [GNUplot](http://www.gnuplot.info/) with its SVG, `pngcairo`, and `pdfcairo` terminals; GNUplot 5.4 or newer is recommended. Make `gnuplot` available on `PATH`, or set the `GNUPLOT` environment variable to its executable path. If GNUplot is missing, figure generation reports the missing renderer; `--no-plots` still runs the model and data export.
+Use Julia 1.10 or newer. The model and plotting driver use Julia and standard libraries only; no Julia package downloads are required.  
 
 In the prepared cloud environment, activate the installed tools in your shell:
 
