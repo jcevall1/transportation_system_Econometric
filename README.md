@@ -40,7 +40,7 @@ depends on travel speed and congestion (Anderies, 2015). This repository contain
 two-patch version of that model — one road corridor and one rail line in each direction —
 together with the scenario analysis and the econometric post-processing.
 
-The motivating base is [acossairt/traffic_air_quality_modeling](https://github.com/acossairt/traffic_air_quality_modeling). 
+The motivating base is  [https://github.com/acossairt/traffic_air_quality_modeling](https://github.com/janderie/traffic_air_quality_modeling/tree/main). 
 This independent implementation uses capacity-constrained compartment flows and an illustrative two-box air model. 
 Parameters and income profiles are assumptions, not a calibration to a particular city, observed income distribution, emissions inventory, or health response.
 
