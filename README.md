@@ -13,7 +13,7 @@ operational metrics, a Cobb–Douglas welfare index and log–log regression ela
 ## Contents
 
 1. [Context](#1-context)
-2. [Model development](#2-model-development)
+2. [Model development](#2-public-transportation)
 3. [The implemented two-patch system](#3-the-implemented-two-patch-system)
 4. [Scenario design](#4-scenario-design)
 5. [Code organization](#5-code-organization)
@@ -46,7 +46,7 @@ Parameters and income profiles are assumptions, not a calibration to a particula
 
  
 
-### 2  Public transportation
+### 2.  Public transportation
 
 Public transport is a shared infrastructure moving hundreds of residents per hour between
 patches. Its components are the station queue $Q_{ij}$, the train $T_{ij}$ and the people
