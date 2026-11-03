@@ -49,25 +49,25 @@ Parameters and income profiles are assumptions, not a calibration to a particula
 ### 2. Public transportation
 
 Public transport is a shared infrastructure moving hundreds of residents per hour between
-patches. Its components are the station queue $Q_{ij}$, the train $T_{ij}$ and the people
-$X_i$ in the origin patch. Residents of patch $i$ either travel by train, travel by road or
-stay, with shares $\rho^{\mathrm{train}} + \rho^{\mathrm{road}} + \rho^{\mathrm{stay}} = 1$.
-
+patches. Its components are the station queue $`Q_{ij}`$, the train $`T_{ij}`$ and the people
+$`X_i`$ in the origin patch. Residents of patch $`i`$ either travel by train, travel by road or
+stay, with shares $`\rho^{\mathrm{train}} + \rho^{\mathrm{road}} + \rho^{\mathrm{stay}} = 1`$.
+ 
 * **Demand** for rail is the rail-eligible population times a rush-hour rate with the same
   raised-cosine form as the road demand:
-  $\mathrm{Dem}_{ij} = \gamma^{\mathrm{train}}_{ij}(t)\,\rho^{\mathrm{train}}_{ij}X_i$.
-* **Boarding** is limited both by the platform process (rate constant $\kappa$) and by the
-  scheduled seat capacity, $n_{ij}(t)$ trains per hour carrying $K^*_{ij}$ passengers each,
+  $`\mathrm{Dem}_{ij} = \gamma^{\mathrm{train}}_{ij}(t)\,\rho^{\mathrm{train}}_{ij}X_i`$.
+* **Boarding** is limited both by the platform process (rate constant $`\kappa`$) and by the
+  scheduled seat capacity, $`n_{ij}(t)`$ trains per hour carrying $`K^*_{ij}`$ passengers each,
   normalised by the population:
-  $\mathrm{B}_{ij} = \min\{\kappa Q_{ij},\, n_{ij}(t)K^*_{ij}/M\}$. Service frequency
-  $n_{ij}(t)$ rises in the rush hours.
-* **Arrivals** are set by the train travel time: $\mathrm{Arr}_{ij} = \mu^{\mathrm{train}}_{ij}T_{ij}$.
+  $`\mathrm{B}_{ij} = \min\{\kappa Q_{ij},\, n_{ij}(t)K^*_{ij}/M\}`$. Service frequency
+  $`n_{ij}(t)`$ rises in the rush hours.
+* **Arrivals** are set by the train travel time: $`\mathrm{Arr}_{ij} = \mu^{\mathrm{train}}_{ij}T_{ij}`$.
   Trains run on dedicated infrastructure, so they are not subject to road congestion.
-* **Vehicle availability.** Road departures from patch $i$ can exceed neither the vehicles
+* **Vehicle availability.** Road departures from patch $`i`$ can exceed neither the vehicles
   parked there nor the vehicles needed by its road-eligible residents,
-  $\min\{P_i,\, X_i/\theta_{ij}\}$ with $\theta$ the occupancy (people per vehicle).
+  $`\min\{P_i,\, X_i/\theta_{ij}\}`$ with $`\theta`$ the occupancy (people per vehicle).
 * **Rail emissions** depend on the traction energy source:
-  $E^{\mathrm{rail}}_{ij}(t) = L^{\mathrm{rail}}_{ij}\, n_{ij}(t)\, \epsilon^{\mathrm{train}}_{ij}$.
+  $`E^{\mathrm{rail}}_{ij}(t) = L^{\mathrm{rail}}_{ij}\, n_{ij}(t)\, \epsilon^{\mathrm{train}}_{ij}`$.
 
 ## 3. The implemented two-patch system
 
