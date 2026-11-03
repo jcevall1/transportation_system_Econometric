@@ -1,29 +1,28 @@
-# Dependency directories
-node_modules/
-vendor/
+# generated artifacts
+results/*
+!results/.gitkeep
+output_two_patch/
 
-# Environment variables & secrets
-.env
-.env.local
-*.pem
-*.key
+# Julia
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+.julia/
+Manifest.toml
 
-# Compiled code & build outputs
-dist/
-build/
-*.o
-*.exe
+# LaTeX (if the paper lives in this repo)
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
 
-# Python cache & virtual environments
-__pycache__/
-*.pyc
-.venv/
-venv/
-
-# Operating system files
-.DS_Store
-Thumbs.db
-
-# Editor & IDE configurations
+# editors / OS
 .vscode/
 .idea/
+.DS_Store
+Thumbs.db
