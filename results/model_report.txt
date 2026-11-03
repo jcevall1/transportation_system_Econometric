@@ -1,0 +1,151 @@
+==============================================================================
+Two-patch dynamic traffic / air-pollution model with road and rail
+generated 2026-11-02 16:33:25  |  Julia 1.12.3
+==============================================================================
+
+MODEL PROPERTIES
+  state vector (12): P1, P2, C12, C21, X1, X2, Q12, Q21, T12, T21, u, v
+  vehicles in fleet fractions, people in population fractions; clock (u, v) on the unit circle
+  dP_o/dt = A_k' - D_k            dC_k/dt = D_k - A_k
+  dX_o/dt = th_k' A_k' - th_k D_k + Arr_k' - Dem_k
+  dQ_k/dt = Dem_k - B_k           dT_k/dt = B_k - Arr_k
+  du/dt = u(1-r^2) - W v          dv/dt = v(1-r^2) + W u,   W = 2 pi / 24 h
+  D = groad(u,v) exp(-a b C) min(P_o, rho X_o / th),  A = mu C exp(-b C),  mu = Vf / L
+  Dem = gtrain(u,v) rho_train X_o,  B = min(kappa Q, n K*/M),  Arr = mutr T
+  E_road = e0 L mu Nveh C exp(-(1-eta) b C),  E_rail = erail Lrail n(u,v)
+  invariants: P1+P2+C12+C21 = 1,  X1+X2+Q12+Q21+T12+T21+th12 C12+th21 C21 = 1
+  integration: 5 days, saveat = 0.1 h, reltol 1e-8, abstol 1e-10; analysis window = final 24 h
+
+BASELINE PARAMETERS
+  M        = 60000.0
+  Nveh     = 54000.0
+  L        = (12.0, 12.0)
+  Vf       = (75.0, 75.0)
+  β        = (13.5, 12.0)
+  α        = (1.0, 1.0)
+  θ        = (1.25, 1.2)
+  ρroad    = (0.65, 0.65)
+  γroad    = (0.005, 0.005)
+  Δroad    = (0.3, 0.3)
+  mroad    = 8.0
+  hpk      = (8.0, 17.0)
+  wroad    = ((1.0, 0.12), (0.12, 1.0))
+  ε0       = (400.0, 400.0)
+  η        = (0.5, 0.5)
+  Lrail    = (13.0, 13.0)
+  μtr      = (1.8, 1.8)
+  ρtrain   = (0.3, 0.3)
+  γtrain   = (0.005, 0.005)
+  Δtrain   = (0.35, 0.35)
+  mtrain   = 8.0
+  wtrain   = ((1.0, 0.12), (0.12, 1.0))
+  n0       = (4.0, 4.0)
+  Δn       = (8.0, 8.0)
+  mn       = 8.0
+  wn       = ((1.0, 1.0), (1.0, 1.0))
+  Kstar    = (200.0, 200.0)
+  κ        = 1.8
+  εrail    = (12000.0, 12000.0)
+
+------------------------------------------------------------------------------
+SCENARIO 'baseline' — Baseline commute
+------------------------------------------------------------------------------
+  overrides relative to baseline:
+    (none)
+  solver: retcode = Success, f evaluations = 13131, accepted steps = 2020
+  CO2 [kg/day]      road     209167   rail      53480   total     262647   per capita   4.38
+  trips/capita/day  road   0.850   rail   0.523   total   1.374   rail share  38.1 %
+  VMT [veh-mi/day]      499778   space-mean speed  68.5 mi/h
+  speed [mi/h]      1->2 mean  72.3 min  63.8   2->1 mean  72.6 min  64.9
+  rail queue        max    2327 people   mean wait 1->2  38.0 min, 2->1  47.3 min
+  capacity-bound fraction of day (1->2)  0.13   vehicle-limited fraction (2->1)  1.00
+  welfare           U  0.5602   mux  0.2039   muy  1.2260   MRS  0.1663   (ex, ey) = (0.50, 0.50)
+  elasticities      dlnE/dlnC  0.9822 (R2 0.9999)   dlnV/dlnC  -0.0356 (R2 0.8097)
+  conservation      max drift people 1.89e-15, fleet 1.11e-15, clock radius 7.31e-10, min state 0.00e+00
+
+------------------------------------------------------------------------------
+SCENARIO 'transit' — Transit-oriented
+------------------------------------------------------------------------------
+  overrides relative to baseline:
+    ρtrain   : (0.3, 0.3)  ->  (0.5, 0.5)
+    ρroad    : (0.65, 0.65)  ->  (0.45, 0.45)
+    n0       : (4.0, 4.0)  ->  (8.0, 8.0)
+    Δn       : (8.0, 8.0)  ->  (14.0, 14.0)
+    Kstar    : (200.0, 200.0)  ->  (260.0, 260.0)
+    κ        : 1.8  ->  2.4
+    Δroad    : (0.3, 0.3)  ->  (0.18, 0.18)
+    β        : (13.5, 12.0)  ->  (9.0, 8.0)
+    θ        : (1.25, 1.2)  ->  (1.35, 1.3)
+    εrail    : (12000.0, 12000.0)  ->  (6000.0, 6000.0)
+  solver: retcode = Success, f evaluations = 10749, accepted steps = 1756
+  CO2 [kg/day]      road      90663   rail      50539   total     141202   per capita   2.35
+  trips/capita/day  road   0.412   rail   0.876   total   1.288   rail share  68.0 %
+  VMT [veh-mi/day]      223884   space-mean speed  73.2 mi/h
+  speed [mi/h]      1->2 mean  74.2 min  71.8   2->1 mean  74.3 min  72.0
+  rail queue        max    1975 people   mean wait 1->2  25.0 min, 2->1  25.0 min
+  capacity-bound fraction of day (1->2)  0.00   vehicle-limited fraction (2->1)  0.33
+  welfare           U  0.7397   mux  0.2872   muy  0.8704   MRS  0.3300   (ex, ey) = (0.50, 0.50)
+  elasticities      dlnE/dlnC  0.9944 (R2 1.0000)   dlnV/dlnC  -0.0113 (R2 0.8426)
+  conservation      max drift people 1.55e-15, fleet 2.66e-15, clock radius 8.85e-10, min state 0.00e+00
+
+------------------------------------------------------------------------------
+SCENARIO 'disruption' — Rail disruption
+------------------------------------------------------------------------------
+  overrides relative to baseline:
+    ρtrain   : (0.3, 0.3)  ->  (0.05, 0.05)
+    ρroad    : (0.65, 0.65)  ->  (0.85, 0.85)
+    n0       : (4.0, 4.0)  ->  (2.0, 2.0)
+    Δn       : (8.0, 8.0)  ->  (2.0, 2.0)
+    κ        : 1.8  ->  1.2
+    Δroad    : (0.3, 0.3)  ->  (0.45, 0.45)
+    β        : (13.5, 12.0)  ->  (18.0, 16.0)
+    θ        : (1.25, 1.2)  ->  (1.1, 1.1)
+  solver: retcode = Success, f evaluations = 12399, accepted steps = 2041
+  CO2 [kg/day]      road     425452   rail      20858   total     446310   per capita   7.44
+  trips/capita/day  road   1.424   rail   0.088   total   1.512   rail share   5.8 %
+  VMT [veh-mi/day]      932274   space-mean speed  57.3 mi/h
+  speed [mi/h]      1->2 mean  67.6 min  46.1   2->1 mean  68.5 min  48.7
+  rail queue        max     360 people   mean wait 1->2  50.0 min, 2->1  50.0 min
+  capacity-bound fraction of day (1->2)  0.00   vehicle-limited fraction (2->1)  0.63
+  welfare           U  0.4508   mux  0.1491   muy  1.6768   MRS  0.0889   (ex, ey) = (0.50, 0.50)
+  elasticities      dlnE/dlnC  0.9523 (R2 0.9993)   dlnV/dlnC  -0.0944 (R2 0.7890)
+  conservation      max drift people 3.33e-15, fleet 1.44e-15, clock radius 5.81e-10, min state 0.00e+00
+
+------------------------------------------------------------------------------
+SCENARIO 'demandmgmt' — Demand management
+------------------------------------------------------------------------------
+  overrides relative to baseline:
+    α        : (1.0, 1.0)  ->  (2.0, 2.0)
+    mroad    : 8.0  ->  4.0
+    Δroad    : (0.3, 0.3)  ->  (0.22, 0.22)
+    θ        : (1.25, 1.2)  ->  (1.45, 1.4)
+  solver: retcode = Success, f evaluations = 11889, accepted steps = 1816
+  CO2 [kg/day]      road     181543   rail      53480   total     235023   per capita   3.92
+  trips/capita/day  road   0.873   rail   0.522   total   1.395   rail share  37.4 %
+  VMT [veh-mi/day]      441039   space-mean speed  70.8 mi/h
+  speed [mi/h]      1->2 mean  72.6 min  68.0   2->1 mean  72.9 min  68.7
+  rail queue        max    2157 people   mean wait 1->2  37.0 min, 2->1  44.8 min
+  capacity-bound fraction of day (1->2)  0.13   vehicle-limited fraction (2->1)  0.84
+  welfare           U  0.5968   mux  0.2139   muy  1.1688   MRS  0.1830   (ex, ey) = (0.50, 0.50)
+  elasticities      dlnE/dlnC  0.9857 (R2 0.9999)   dlnV/dlnC  -0.0284 (R2 0.8050)
+  conservation      max drift people 3.33e-15, fleet 1.55e-15, clock radius 3.19e-10, min state 0.00e+00
+
+==============================================================================
+CROSS-SCENARIO COMPARISON
+==============================================================================
+  scenario       E_road[kg]   E_rail[kg]    E_tot[kg]    trips    rail% Vmin[mph]        U
+  baseline           209167        53480       262647    1.374     38.1      63.8   0.5602
+  transit             90663        50539       141202    1.288     68.0      71.8   0.7397
+  disruption         425452        20858       446310    1.512      5.8      46.1   0.4508
+  demandmgmt         181543        53480       235023    1.395     37.4      68.0   0.5968
+
+  pooled hourly regression  ln E_road = b0 + b1 ln C :  b1 = 0.9709  (R2 = 0.9994, n = 964)
+  cross-scenario regression ln E_daily = b0 + b1 ln rho_road + b2 ln delta_road:
+    intercept         13.5380
+    ln_rho_road        1.1670
+    ln_delta_road      0.4420
+    R2 = 0.9987, n = 4, cond(X) = 23.47  (one residual degree of freedom: indicative only)
+
+FILES: fig1_occupancy, fig2_speed_emissions, fig3_rail_performance, fig4_forcing_conservation,
+       fig5_welfare_elasticity (.png/.pdf); scenario_comparison.csv, timeseries_stats.csv,
+       elasticities.csv, timeseries_<scenario>.csv
