@@ -33,14 +33,14 @@ air quality a reduction of about six years in the life expectancy of Delhi resid
 (Ghude et al., 2016). The system is bounded by the municipal limits of NCT, but those
 limits are permeable to the movement of air, vehicles and people.
 
-We conceptualise the transportation system as **vehicles** (cars, trains, motorcycles,
+We conceptualize the transportation system as **vehicles** (cars, trains, motorcycles,
 auto-rickshaws, pedestrians) travelling between **patches** (residential areas, business
 districts) along **corridors** (highways, rail lines), emitting pollutants at a rate that
 depends on travel speed and congestion (Anderies, 2015). This repository contains the
 two-patch version of that model — one road corridor and one rail line in each direction —
 together with the scenario analysis and the econometric post-processing.
 
-The motivating base is  [https://github.com/janderie/traffic_air_quality_modeling](https://github.com/janderie/traffic_air_quality_modeling/tree/main). 
+The motivating base is [https://github.com/janderie/traffic_air_quality_modeling](https://github.com/janderie/traffic_air_quality_modeling/tree/main). 
 This independent implementation uses capacity-constrained compartment flows and an illustrative two-box air model. 
 Parameters and income profiles are assumptions, not a calibration to a particular city, observed income distribution, emissions inventory, or health response.
 
@@ -71,11 +71,11 @@ stay, with shares $`\rho^{\mathrm{train}} + \rho^{\mathrm{road}} + \rho^{\mathrm
 
   ### 2.1 Mode choice as a random-utility logit
  
-The fixed mode shares `$`\rho`$` of §2.9 are replaced, in `src/choice.jl`, by an
+The fixed mode shares $`\rho`$ of §2.9 are replaced, in `src/choice.jl`, by an
 aggregate discrete-choice model: travellers trade off travel time against monetary
 cost, and because the choice is discrete (car or transit) the natural model is a
-logit whose inputs are cost and travel time. For traveller class `$`g`$` and mode
-`$`m`$` the systematic utility is
+logit whose inputs are cost and travel time. For traveller class $`g`$ and mode
+$m$ the systematic utility is
  
 $$
 V_{gm} = \alpha_{gm} - \beta^{C}_{g}\,C_{m} - \beta^{T}_{g}\,T_{m}
@@ -83,15 +83,15 @@ V_{gm} = \alpha_{gm} - \beta^{C}_{g}\,C_{m} - \beta^{T}_{g}\,T_{m}
 \lambda_{g} = \beta^{C}_{g}, \quad v_{g} = \beta^{T}_{g}/\beta^{C}_{g},
 $$
  
-where `$`C_m`$` is the monetary cost of the trip, `$`T_m`$` the door-to-door travel
-time, `$`\alpha_{gm}`$` a mode-specific constant (comfort, convenience, reliability,
-car availability) and `$`v_g`$` the class's **value of time** in money per hour; the
-second form separates the value of time from the sensitivity `$`\lambda_g`$` to
-generalised cost `$`C_m + v_g T_m`$`, which is useful for calibration.
+where $`C_m`$ is the monetary cost of the trip, $`T_m`$ the door-to-door travel
+time, $`\alpha_{gm}`$ a mode-specific constant (comfort, convenience, reliability,
+car availability) and $`v_g`$ the class's **value of time** in money per hour; the
+second form separates the value of time from the sensitivity $`\lambda_g`$ to
+generalised cost $`C_m + v_g T_m`$, which is useful for calibration.
  
-The logit arises from the random-utility model `$`U_{ngm} = V_{gm} + \varepsilon_{ngm}`$`
-with `$`\varepsilon`$` i.i.d. Type-I extreme value (Gumbel): the probability that mode
-`$`m`$` has the highest utility is
+The logit arises from the random-utility model $`U_{ngm} = V_{gm} + \varepsilon_{ngm}`$
+with $`\varepsilon`$ i.i.d. Type-I extreme value (Gumbel): the probability that mode
+$`m`$ has the highest utility is
  
 $$
 p_{gm} = \frac{e^{V_{gm}}}{\sum_k e^{V_{gk}}}, \qquad
@@ -100,17 +100,16 @@ $$
  
 the binary form following because the difference of two Gumbel variables is logistic.
 The basic logit therefore captures heterogeneity only in the intercept,
-`$`\alpha_{gm} + \varepsilon_{ngm}`$`, and assumes a common `$`\beta^C, \beta^T`$` within a
+$`\alpha_{gm} + \varepsilon_{ngm}`$, and assumes a common $`\beta^C, \beta^T`$ within a
 class. Heterogeneous values of time enter through a small number of classes — here two
-income classes with `$`\beta^T_H > \beta^T_L`$`, `$`\beta^C_H < \beta^C_L`$` and hence
-`$`v_H > v_L`$` (a latent-class logit) — or by integrating over a distribution of
-`$`v`$` (mixed logit, `mixed_shares`). Aggregate flows are
-`$`F_m = \sum_g D_g\, p_{gm}`$`.
+income classes with $`\beta^T_H > \beta^T_L`$, $`\beta^C_H < \beta^C_L`$ and hence
+$`v_H > v_L`$ (a latent-class logit) — or by integrating over a distribution of
+$`v`$ (mixed logit, `mixed_shares`). Aggregate flows are $`F_m = \sum_g D_g\, p_{gm}`$.
  
 The essential feedback is that travel times are endogenous: the road time is the
-inverse of the corridor's congested exit rate, `$`T_{\mathrm{car}} = e^{\beta C}/\mu`$`
-(or the BPR function `$`T_{\mathrm{free}}[1 + a(F/K)^b]`$` in the static demo), and the
-rail time is the platform wait `$`Q/B`$` plus the ride `$`1/\mu^{\mathrm{train}}`$`, so
+inverse of the corridor's congested exit rate, $`T_{\mathrm{car}} = e^{\beta C}/\mu`$
+(or the BPR function $`T_{\mathrm{free}}[1 + a(F/K)^b]`$ in the static demo), and the
+rail time is the platform wait $`Q/B`$ plus the ride $`1/\mu^{\mathrm{train}}`$, so
  
 $$
 \text{mode shares} \longrightarrow \text{corridor flows} \longrightarrow \text{travel times} \longrightarrow \text{mode shares}.
@@ -125,8 +124,8 @@ $$
 \dot s_{gm} = \lambda_g\,(p_{gm} - s_{gm}) \qquad (\texttt{dshares!}).
 $$
  
-`mode_split` is the hook that turns a corridor state `$`(C_k, Q_k, B_k)`$` into endogenous
-shares `$`\rho^{\mathrm{road}}_k, \rho^{\mathrm{train}}_k`$` for `fluxes`.
+`mode_split` is the hook that turns a corridor state $`(C_k, Q_k, B_k)`$ into endogenous
+shares $`\rho^{\mathrm{road}}_k, \rho^{\mathrm{train}}_k`$ for `fluxes`.
 
 ## 3. The implemented two-patch system
 
