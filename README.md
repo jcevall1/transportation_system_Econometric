@@ -1,84 +1,358 @@
-# transportation_system_Econometric
+# A Coupled Dynamic Traffic–Air-Pollution Model with Private and Public Transportation
 
-Two-patch coupled dynamic traffic / air-pollution model with private (road) and
-public (rail) transportation, implemented in Julia with DifferentialEquations.jl.
-The model couples vehicle stocks (patches + congested corridors), people stocks
-(patches, station queues, trains) and a 24-h Hopf-oscillator clock; emissions are
-a post-processing observable, and scenarios are compared with daily totals,
-operational metrics, a Cobb–Douglas welfare index and log–log regression
-elasticities.
+**A coupled dynamic traffic–air-pollution model with private and public transportation**
 
-## Repository layout
+Julia implementation (DifferentialEquations.jl) of a two-patch, two-mode transportation
+model: vehicles move between patches through congested corridors, people choose between
+road, rail and staying, demand follows a 24-h clock, and CO₂ emissions are computed as a
+post-processing observable. Four policy scenarios are compared through daily totals,
+operational metrics, a Cobb–Douglas welfare index and log–log regression elasticities.
+
+---
+
+## Contents
+
+1. [Context](#1-context)
+2. [Model development](#2-model-development)
+3. [The implemented two-patch system](#3-the-implemented-two-patch-system)
+4. [Scenario design](#4-scenario-design)
+5. [Code organization](#5-code-organization)
+6. [Running the model](#6-running-the-model)
+7. [Results](#7-results)
+8. [Post-processing and econometrics](#8-post-processing-and-econometrics)
+9. [References](#9-references)
+
+---
+
+## 1. Context
+
+The transportation system of the National Capital Territory (NCT) of Delhi, India, is a
+complex network of vehicles, transit lines and users of many types. The air pollution
+associated with it is a major public-health challenge: recent estimates attribute to poor
+air quality a reduction of about six years in the life expectancy of Delhi residents
+(Ghude et al., 2016). The system is bounded by the municipal limits of NCT, but those
+limits are permeable to the movement of air, vehicles and people.
+
+We conceptualise the transportation system as **vehicles** (cars, trains, motorcycles,
+auto-rickshaws, pedestrians) travelling between **patches** (residential areas, business
+districts) along **corridors** (highways, rail lines), emitting pollutants at a rate that
+depends on travel speed and congestion (Anderies, 2015). This repository contains the
+two-patch version of that model — one road corridor and one rail line in each direction —
+together with the scenario analysis and the econometric post-processing.
+
+The motivating base is [acossairt/traffic_air_quality_modeling](https://github.com/acossairt/traffic_air_quality_modeling). 
+This independent implementation uses capacity-constrained compartment flows and an illustrative two-box air model. 
+Parameters and income profiles are assumptions, not a calibration to a particular city, observed income distribution, emissions inventory, or health response.
+
+ 
+
+### 2  Public transportation
+
+Public transport is a shared infrastructure moving hundreds of residents per hour between
+patches. Its components are the station queue $Q_{ij}$, the train $T_{ij}$ and the people
+$X_i$ in the origin patch. Residents of patch $i$ either travel by train, travel by road or
+stay, with shares $\rho^{\mathrm{train}} + \rho^{\mathrm{road}} + \rho^{\mathrm{stay}} = 1$.
+
+* **Demand** for rail is the rail-eligible population times a rush-hour rate with the same
+  raised-cosine form as the road demand:
+  $\mathrm{Dem}_{ij} = \gamma^{\mathrm{train}}_{ij}(t)\,\rho^{\mathrm{train}}_{ij}X_i$.
+* **Boarding** is limited both by the platform process (rate constant $\kappa$) and by the
+  scheduled seat capacity, $n_{ij}(t)$ trains per hour carrying $K^*_{ij}$ passengers each,
+  normalised by the population:
+  $\mathrm{B}_{ij} = \min\{\kappa Q_{ij},\, n_{ij}(t)K^*_{ij}/M\}$. Service frequency
+  $n_{ij}(t)$ rises in the rush hours.
+* **Arrivals** are set by the train travel time: $\mathrm{Arr}_{ij} = \mu^{\mathrm{train}}_{ij}T_{ij}$.
+  Trains run on dedicated infrastructure, so they are not subject to road congestion.
+* **Vehicle availability.** Road departures from patch $i$ can exceed neither the vehicles
+  parked there nor the vehicles needed by its road-eligible residents,
+  $\min\{P_i,\, X_i/\theta_{ij}\}$ with $\theta$ the occupancy (people per vehicle).
+* **Rail emissions** depend on the traction energy source:
+  $E^{\mathrm{rail}}_{ij}(t) = L^{\mathrm{rail}}_{ij}\, n_{ij}(t)\, \epsilon^{\mathrm{train}}_{ij}$.
+
+## 3. The implemented two-patch system
+
+`src/model.jl` implements the simplest network with both kinds of shared infrastructure:
+two patches (1 residential, 2 commercial), road corridors $C_{12}, C_{21}$ and rail lines in
+both directions. Directions are indexed $k = 1$ (1→2) and $k = 2$ (2→1); the origin patch of
+direction $k$ is $o(k) = k$ and $k'$ denotes the reverse direction. Vehicle states are
+fractions of the fleet $N_{\mathrm{veh}}$, people states are fractions of the population
+$M$, and $\vartheta_k = \theta_k N_{\mathrm{veh}}/M$ converts between the two.
+
+**State vector** (12 components, indices `iP1 … iV` in `model.jl`):
+
+| block | states | meaning |
+|---|---|---|
+| vehicles | $P_1, P_2$ | vehicles parked in each patch (fleet fraction) |
+| vehicles | $C_{12}, C_{21}$ | vehicles in transit on each corridor (fleet fraction) |
+| people | $X_1, X_2$ | people located in each patch (population fraction) |
+| people | $Q_{12}, Q_{21}$ | people queueing at each station |
+| people | $T_{12}, T_{21}$ | people aboard trains |
+| clock | $u, v$ | Hopf oscillator, $u^2 + v^2 = 1$ |
+
+**Fluxes** (`fluxes(y, p)`, the single source of truth shared by `rhs!` and `diagnostics`):
+
+$$
+\begin{aligned}
+D_k &= \gamma^{\mathrm{road}}_k(u,v)\, e^{-\alpha_k\beta_k C_k}\, \min\{P_{o(k)},\ \rho^{\mathrm{road}}_k X_{o(k)}/\vartheta_k\} && \text{road departures [fleet/h]}\\
+A_k &= \mu_k C_k e^{-\beta_k C_k}, \qquad \mu_k = V^{\mathrm f}_k/L_k && \text{road arrivals [fleet/h]}\\
+\mathrm{Dem}_k &= \gamma^{\mathrm{train}}_k(u,v)\,\rho^{\mathrm{train}}_k X_{o(k)} && \text{rail demand [pop/h]}\\
+B_k &= \min\{\kappa Q_k,\ n_k(u,v)K^*_k/M\} && \text{boarding [pop/h]}\\
+\mathrm{Arr}_k &= \mu^{\mathrm{train}}_k T_k && \text{rail arrivals [pop/h]}
+\end{aligned}
+$$
+
+**Dynamics** (`rhs!(du, y, p, t)`):
+
+$$
+\begin{aligned}
+\dot P_{o(k)} &= A_{k'} - D_k, & \dot C_k &= D_k - A_k,\\
+\dot X_{o(k)} &= \vartheta_{k'}A_{k'} - \vartheta_k D_k + \mathrm{Arr}_{k'} - \mathrm{Dem}_k,\\
+\dot Q_k &= \mathrm{Dem}_k - B_k, & \dot T_k &= B_k - \mathrm{Arr}_k,\\
+\dot u &= u(1-r^2) - \Omega v, & \dot v &= v(1-r^2) + \Omega u, \qquad r^2 = u^2+v^2 .
+\end{aligned}
+$$
+
+**Observables** (no feedback): $V_k = V^{\mathrm f}_k e^{-\beta_k C_k}$,
+$E^{\mathrm{road}}_k = \epsilon^0_k L_k\mu_k N_{\mathrm{veh}} C_k e^{-(1-\eta_k)\beta_k C_k}$,
+$E^{\mathrm{rail}}_k = \epsilon^{\mathrm{rail}}_k L^{\mathrm{rail}}_k n_k(u,v)$.
+
+**Conservation.** Every flux enters the system once with each sign, so
+
+$$
+P_1 + P_2 + C_{12} + C_{21} = 1, \qquad
+X_1 + X_2 + Q_{12} + Q_{21} + T_{12} + T_{21} + \vartheta_{12}C_{12} + \vartheta_{21}C_{21} = 1
+$$
+
+hold identically; the integrator reproduces them to round-off (Fig. 4d).
+
+**Initial condition.** Midnight: 90 % of the fleet and 85 % of the population in the
+residential patch, empty corridors, queues and trains, clock phase $\vartheta_0 = 0$ so that
+simulation time is the hour of day modulo 24. Five days are integrated with `Tsit5()`
+(`reltol = 1e-8`, `abstol = 1e-10`, output every 0.1 h) and the final day is analysed.
+
+Three conventions make the implementation exactly conservative where the draft left them
+implicit: road person-flows $\pm\vartheta_k\cdot(\text{vehicle flux})$ appear in $\dot X$;
+$\theta$ is the occupancy in people per vehicle, with the fleet/population conversion made
+explicit through $\vartheta$; and the destination split is identically 1 because each patch
+has a single destination.
+
+## 4. Scenario design
+
+All scenarios share the structural equations, the population, the fleet, the initial
+condition, corridor lengths and speed limits; they differ only in the parameters below
+(`scripts/scenarios.jl`, overrides merged into `base_params()`).
+
+| parameter | Baseline | Transit-oriented | Rail disruption | Demand management |
+|---|---|---|---|---|
+| rail-eligible share ρtrain | 0.30 | 0.50 | 0.05 | 0.30 |
+| road-eligible share ρroad | 0.65 | 0.45 | 0.85 | 0.65 |
+| train frequency base / peak amplitude (trains/h) | 4 / 8 | 8 / 14 | 2 / 2 | 4 / 8 |
+| seats per train K* | 200 | 260 | 200 | 200 |
+| boarding rate κ (1/h) | 1.8 | 2.4 | 1.2 | 1.8 |
+| peak road trip-generation Δroad (1/h) | 0.30 | 0.18 | 0.45 | 0.22 |
+| congestion sensitivity β₁₂, β₂₁ | 13.5, 12.0 | 9.0, 8.0 | 18.0, 16.0 | 13.5, 12.0 |
+| occupancy θ₁₂, θ₂₁ (people/vehicle) | 1.25, 1.20 | 1.35, 1.30 | 1.10, 1.10 | 1.45, 1.40 |
+| rail emission factor (g CO₂ / train-mi) | 12 000 | 6 000 | 12 000 | 12 000 |
+| congestion aversion α | 1.0 | 1.0 | 1.0 | 2.0 |
+| road peak sharpness m | 8 | 8 | 8 | 4 |
+
+Held fixed: $M = 60{,}000$ people, $N_{\mathrm{veh}} = 54{,}000$ vehicles, $L = 12$ mi,
+$V^{\mathrm f} = 75$ mi/h, $L^{\mathrm{rail}} = 13$ mi, $\mu^{\mathrm{train}} = 1.8$ /h,
+$\epsilon^0 = 400$ g/veh-mi, $\eta = 0.5$, AM/PM peaks at 08:00 and 17:00, rail demand
+amplitude 0.35 /h, off-peak floors 0.005 /h.
+
+* **Baseline weekday commute.** A typical, road-favouring corridor where a meaningful minority
+  has access to rail; commuter-rail service ramps from 4 to about 12 trains/h at the peak. The
+  reference against which the others are read.
+* **Transit-oriented.** Rail capacity investment that succeeds in shifting commuters: higher
+  rail share, nearly doubled frequency, larger consists and faster boarding, lighter road
+  demand and congestion sensitivity, slightly higher carpooling, and newer or partially
+  electrified rolling stock. *If a corridor shifts commuters to rail and modernises its fleet,
+  how much do congestion and system-wide emissions actually improve?*
+* **Rail disruption.** A stress test of resilience to a service failure: minimal frequency,
+  collapsed rail share, and — unlike a naïve implementation in which lost rail demand simply
+  vanishes — the displaced demand is reallocated to the road, with higher congestion
+  sensitivity, lower occupancy (displaced commuters drive alone) and platform crowding.
+  *Does the congestion feedback produce a self-limiting outcome rather than a linear scaling of
+  baseline congestion?*
+* **Demand management.** Congestion pricing raises the aversion sensitivity to $\alpha = 2$ —
+  the self-limiting regime of the departure–arrival balance — peak spreading halves the
+  sharpness $m$ with the amplitude rescaled so that daily trips are roughly unchanged, and
+  carpool incentives raise occupancy. *How much of the transit scenario's gain can be obtained
+  without new rail capacity?*
+
+## 5. Code organization
 
 ```
 ├── src/
-│   ├── model.jl        state layout, baseline parameters, transfer functions, fluxes, rhs!, solver
-│   ├── utils.jl        numerics, pinv regressions, Cobb–Douglas features, diagnostics(sol, p), CSV/report export
-│   └── plots.jl        shared style, panel helpers, five 2×2 composite figures (PNG + PDF)
+│   ├── model.jl        constants, state layout, base_params, transfer functions, fluxes, rhs!, solve_scenario
+│   ├── utils.jl        trapz, mstat, elasticity (pinv), utility_features, diagnostics, export_csv, write_report
+│   └── plots.jl        shared style, panel/series helpers, the five 2×2 composite figures, plot_all
 ├── scripts/
-│   └── scenarios.jl    entry point: scenario definitions (vector of NamedTuples), run_scenario, main()
+│   └── scenarios.jl    entry point: SCENARIOS (vector of NamedTuples), run_scenario, main()
 ├── test/
-│   └── reference_metrics_scipy.csv   independent SciPy re-implementation of the same metrics (regression check)
-└── results/            generated artifacts (git-ignored)
+│   └── reference_metrics_scipy.csv   independent SciPy twin of the same metrics (regression check)
+└── results/            generated artifacts; only the PNG figures are tracked
 ```
 
-Dependency chain: `src/model.jl → src/utils.jl → src/plots.jl → scripts/scenarios.jl`.
-Only the driver knows about scenarios and output paths; the library files take
-`(results, scen; outdir)` explicitly.
+Dependency chain: `src/model.jl → src/utils.jl → src/plots.jl → scripts/scenarios.jl`. Only
+the driver knows the scenario list and the output directory; every post-processing and plotting
+routine takes `(results, scen; outdir)` explicitly.
 
-## Run
+| equation (section) | routine | file |
+|---|---|---|
+| raised-cosine window, bimodal profile (2.7) | `bump`, `diurnal` | `src/model.jl` |
+| congested exit rate and arrival flux (2.4) | `exitrate`, `arrive`, `speed` | `src/model.jl` |
+| congestion-aversion survival function (2.5) | `aversion` | `src/model.jl` |
+| road and rail emission rates (2.8, 2.9) | `eroad`, `erail` | `src/model.jl` |
+| seat capacity and boarding (2.9) | `capacity`, `boarding` | `src/model.jl` |
+| all fluxes of §3 | `fluxes` | `src/model.jl` |
+| the 12-state ODE system of §3 | `rhs!`, `init_state`, `solve_scenario` | `src/model.jl` |
+| daily totals, speeds, queues, conservation (§8) | `diagnostics` | `src/utils.jl` |
+| Cobb–Douglas features (§8) | `utility_features` | `src/utils.jl` |
+| pseudo-inverse OLS and elasticities (§8) | `elasticity`, `pooled_elasticity`, `cross_elasticity` | `src/utils.jl` |
+| CSV tables and text report | `export_csv`, `write_report` | `src/utils.jl` |
+| Figures 1–5 | `plot_occupancy`, `plot_speed_emissions`, `plot_rail`, `plot_forcing`, `plot_welfare`, `plot_all` | `src/plots.jl` |
+| scenarios and workflow (§4) | `SCENARIOS`, `run_scenario`, `main` | `scripts/scenarios.jl` |
+
+## 6. Running the model
 
 ```bash
 julia scripts/scenarios.jl
 ```
 
-The first run installs `DifferentialEquations`, `Plots` and `DelimitedFiles` if
-they are missing (opt out with `TWOPATCH_NO_INSTALL=1`), then solves the four
-scenarios (`baseline`, `transit`, `disruption`, `demandmgmt`) and writes to `results/`:
+The first run installs `DifferentialEquations`, `Plots` and `DelimitedFiles` if they are
+missing (opt out with `TWOPATCH_NO_INSTALL=1`), solves the four scenarios and writes to
+`results/`:
 
 | artifact | content |
 |---|---|
 | `fig1_occupancy.{png,pdf}` | patch populations and corridor densities |
 | `fig2_speed_emissions.{png,pdf}` | corridor speeds, road CO₂ rate, daily CO₂ by mode |
-| `fig3_rail_performance.{png,pdf}` | rail demand / boarding / seat capacity / arrivals per scenario |
-| `fig4_forcing_conservation.{png,pdf}` | diurnal forcing, mode shares, invariant drift |
+| `fig3_rail_performance.{png,pdf}` | rail demand, boarding, seat capacity and arrivals per scenario |
+| `fig4_forcing_conservation.{png,pdf}` | diurnal forcing, mode shares, conservation drift |
 | `fig5_welfare_elasticity.{png,pdf}` | Cobb–Douglas indifference map, U, MRS, pooled elasticity fit |
 | `scenario_comparison.csv` | one row per scenario: daily totals, operational, welfare and elasticity metrics |
 | `timeseries_stats.csv`, `elasticities.csv`, `timeseries_<scenario>.csv` | statistics, regressions, full series |
-| `model_report.txt` | model properties, parameter overrides, metrics, conservation check |
+| `model_report.txt` | model properties, parameter overrides, metrics and the conservation check |
 
 Interactive use:
 
 ```julia
 julia> include("scripts/scenarios.jl")
-julia> results = main()                       # Dict keyed by scenario name
-julia> results["baseline"].diag.daily          # daily metrics NamedTuple
-julia> main(scen = SCENARIOS[1:2], outdir = "results/quick")
+julia> results = main()                              # Dict keyed by scenario name
+julia> results["baseline"].diag.daily                 # daily metrics NamedTuple
+julia> results["baseline"].sol                        # the ODESolution
+julia> main(scen = SCENARIOS[1:2], outdir = "results/quick", alg = Rodas5P())
 ```
 
-## Validation
+## 7. Results
 
-`test/reference_metrics_scipy.csv` was produced by an independent SciPy
-implementation of the same equations at the same tolerances; the columns match
-`results/scenario_comparison.csv`, so the two should agree to ~5 significant
-digits after any change to the model.
+Figures are produced by `src/plots.jl` and regenerated by every run of `scripts/scenarios.jl`;
+all series refer to the final simulated day, after the initial-condition transient.
 
-## Model summary
+![Figure 1](results/fig1_occupancy.png)
 
-Directed corridors k = 1 (1→2), 2 (2→1); vehicles as fleet fractions, people as
-population fractions, ϑ_k = θ_k·Nveh/M converting between the two:
+**Figure 1 — Patch occupancy and corridor densities.** (a, b) Fraction of the population in
+the residential and commercial patches over one 24-h cycle: the morning exodus from patch 1
+and the evening return are visible in every scenario. (c, d) Vehicle density on the two
+corridors. The rail-disruption scenario carries by far the most vehicles, yet its diurnal
+swing in patch occupancy is not proportionally larger: the departure-suppression term
+$e^{-\alpha\beta C}$ partly offsets the reallocation of demand from rail to road rather than
+simply relocating the same completed trips onto a different mode.
 
-```
-dP_o/dt = A_k' − D_k                 dC_k/dt = D_k − A_k
-dX_o/dt = ϑ_k' A_k' − ϑ_k D_k + Arr_k' − Dem_k
-dQ_k/dt = Dem_k − B_k                dT_k/dt = B_k − Arr_k
-du/dt   = u(1 − r²) − Ωv             dv/dt   = v(1 − r²) + Ωu
+![Figure 2](results/fig2_speed_emissions.png)
 
-D_k   = γroad_k(u,v) e^{−α_k β_k C_k} min(P_o, ρroad_k X_o/ϑ_k)
-A_k   = μ_k C_k e^{−β_k C_k},  μ_k = Vf_k/L_k
-Dem_k = γtrain_k(u,v) ρtrain_k X_o,   B_k = min(κ Q_k, n_k(u,v) K*_k/M),   Arr_k = μtr_k T_k
-E_road,k = ε0 L μ Nveh C_k e^{−(1−η) β_k C_k},   E_rail,k = εrail Lrail n_k(u,v)
-```
+**Figure 2 — Congestion, speed and emissions.** (a, b) Mean corridor speed
+$V^{\mathrm f}e^{-\beta C}$ against the 75 mi/h free-flow limit (dashed). Peak-period speed
+falls to about 64 mi/h under baseline conditions and only to about 72 mi/h in the
+transit-oriented scenario, but collapses to about 46 mi/h when rail service is cut and demand
+is reallocated to the road; demand management holds the peak near 68 mi/h without new rail
+capacity. (c) Road CO₂ emission rate on a logarithmic scale. (d) Daily CO₂ by mode: totals of
+141 t (transit-oriented), 235 t (demand management), 263 t (baseline) and 446 t (rail
+disruption) — a 3.2-fold spread driven almost entirely by the road component.
 
-Both invariants, `P1+P2+C12+C21 = 1` and
-`X1+X2+Q12+Q21+T12+T21+ϑ12 C12+ϑ21 C21 = 1`, hold exactly.
+![Figure 3](results/fig3_rail_performance.png)
+
+**Figure 3 — Rail performance, direction 1→2.** Demand (grey), realised boarding (solid),
+scheduled seat capacity (dashed) and arrivals (dotted) on a common axis; the gap between
+demand and boarding is ridership left on the platform. Under baseline conditions demand
+exceeds the 2 400 passengers/h capacity for about 13 % of the day around the morning peak, so
+ridership is capacity-constrained; the transit-oriented scenario keeps capacity above demand
+throughout the day; in the rail-disruption scenario demand has already been reallocated away
+from rail and stays well below the reduced capacity.
+
+![Figure 4](results/fig4_forcing_conservation.png)
+
+**Figure 4 — Forcing and conservation.** (a) Road trip-generation rate
+$\gamma^{\mathrm{road}}_{12}(u,v)$: the demand-management profile is lower and wider than the
+baseline with a similar daily integral. (b) Scheduled train frequency $n_{12}$ with the shared
+double-peak structure of the commute. (c) Mode-eligible population shares. (d) Drift of the
+population invariant (solid) and the fleet invariant (dotted) over the five simulated days:
+both stay at $10^{-15}$–$10^{-13}$, consistent with floating-point rounding rather than a
+mass-balance violation.
+
+![Figure 5](results/fig5_welfare_elasticity.png)
+
+**Figure 5 — Welfare and elasticity.** (a) Cobb–Douglas indifference map
+$U = x^{1/2}y^{1/2}$ over mobility $x$ (completed person-trips per capita per day) and clean
+air $y$ (inverse per-capita CO₂), with the four scenario points: rail disruption buys the most
+mobility at the lowest environmental quality, the transit-oriented scenario the reverse.
+(b) Welfare index and (c) marginal rate of substitution by scenario. (d) Hourly road CO₂
+against corridor occupancy on log axes with the pooled fit: the elasticity of emissions with
+respect to occupancy is 0.97 — slightly below the unit elasticity of free flow because the
+congestion term $e^{-(1-\eta)\beta C}$ reduces per-vehicle throughput faster than the
+emission factor rises.
+
+| scenario | road CO₂ (t/day) | rail CO₂ (t/day) | total (t/day) | per capita (kg/day) | trips/capita | rail share | min speed 1→2 (mi/h) | max queue (people) | U | MRS |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Baseline commute | 209.2 | 53.5 | 262.6 | 4.38 | 1.374 | 38 % | 63.8 | 2 327 | 0.560 | 0.166 |
+| Transit-oriented | 90.7 | 50.5 | 141.2 | 2.35 | 1.288 | 68 % | 71.8 | 1 975 | 0.740 | 0.330 |
+| Rail disruption | 425.5 | 20.9 | 446.3 | 7.44 | 1.512 | 6 % | 46.1 | 360 | 0.451 | 0.089 |
+| Demand management | 181.5 | 53.5 | 235.0 | 3.92 | 1.395 | 37 % | 68.0 | 2 157 | 0.597 | 0.183 |
+
+## 8. Post-processing and econometrics
+
+`diagnostics(sol, p)` re-evaluates `fluxes` on the saved states of the final day and returns
+one NamedTuple with the time series, the daily totals, statistical reductions, regression
+elasticities, welfare features and the conservation check:
+
+* **Daily totals** by trapezoidal quadrature: road and rail CO₂, completed person-trips
+  (road: $\int\sum_k\vartheta_k A_k\,dt$; rail: $\int\sum_k\mathrm{Arr}_k\,dt$), realised rail
+  share, vehicle-miles travelled, mean, minimum and space-mean speeds.
+* **Rail operations**: maximum queue, mean platform wait by Little's law
+  $W_q = \overline{Q}/\overline{B}$, the fraction of the day in which demand exceeds seat
+  capacity, and the fraction in which road departures are vehicle-limited (the `min` in $D_k$
+  is active in the evening return from the commercial patch, where only the vehicles that
+  drove in are available).
+* **Cobb–Douglas welfare** (`utility_features(x, y; alpha)`): $U = x^\alpha y^{1-\alpha}$,
+  marginal utilities $U_x = \alpha U/x$, $U_y = (1-\alpha)U/y$, marginal rate of substitution
+  $\mathrm{MRS} = U_x/U_y = \alpha y/((1-\alpha)x)$, second derivatives $U_{xx}, U_{yy} \le 0$,
+  $U_{xy} \ge 0$, and the constant elasticities $\alpha$ and $1-\alpha$. The function is fully
+  broadcast, so it also evaluates the indifference map on a grid.
+* **Elasticities** (`elasticity(X, y)`): OLS through the Moore–Penrose pseudo-inverse,
+  $b = X^{+}y$. Within each scenario, $\ln E^{\mathrm{road}} = b_0 + b_1\ln C$ gives the
+  emission–occupancy elasticity (0.95–0.99) and $\ln\bar V = b_0 + b_1 \ln C$ the
+  speed–occupancy elasticity; the pooled fit stacks all scenarios; the cross-scenario
+  regression $\ln E^{\mathrm{daily}} = b_0 + b_1\ln\rho^{\mathrm{road}} + b_2\ln\Delta^{\mathrm{road}}$
+  has one residual degree of freedom and is reported with its condition number.
+* **Conservation** over the full run: maximum drift of both invariants, clock radius error
+  and minimum state value, all written to `model_report.txt`.
+
+**Validation.** `test/reference_metrics_scipy.csv` was produced by an independent SciPy
+implementation of the same equations at the same tolerances; its columns match
+`results/scenario_comparison.csv` and the two agree to about five significant digits.
+
+## 9. References
+
+* Anderies, J. M. (2015). Understanding the dynamics of sustainable social-ecological systems:
+  human behavior, institutions, and regulatory feedback networks. *Bulletin of Mathematical
+  Biology*, 77, 259–280.
+* Ghude, S. D., Chate, D. M., Jena, C., Beig, G., Kumar, R., Barth, M. C., Pfister, G. G.,
+  Fadnavis, S., & Pithani, P. (2016). Premature mortality in India due to PM2.5 and ozone
+  exposure. *Geophysical Research Letters*, 43, 4650–4658.
+* Underwood, R. T. (1961). Speed, volume and density relationships. *Quality and Theory of
+  Traffic Flow*, Yale Bureau of Highway Traffic, 141–188.
+* Rackauckas, C., & Nie, Q. (2017). DifferentialEquations.jl – a performant and feature-rich
+  ecosystem for solving differential equations in Julia. *Journal of Open Research Software*,
+  5(1), 15.
