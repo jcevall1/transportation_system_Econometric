@@ -202,8 +202,8 @@ higher-income class (car availability, comfort); α_transit = 0 is the
 normalisation.
 """
 default_classes() = [
-    (name = "H", label = "higher income", w = 0.40, α = (1.0, 0.0), βC = 0.04, βT = 1.20),
-    (name = "L", label = "lower income",  w = 0.60, α = (0.0, 0.0), βC = 0.10, βT = 1.00),
+    (name = "H", label = "higher income", w = 0.40, own = 1.0, α = (1.0, 0.0), βC = 0.04, βT = 1.20),
+    (name = "L", label = "lower income",  w = 0.60, own = 0.5, α = (0.0, 0.0), βC = 0.10, βT = 1.00),
 ]
 
 """
