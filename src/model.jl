@@ -40,7 +40,7 @@ using DifferentialEquations
 # -----------------------------------------------------------------------------
 const T_DAY  = 24.0                              # [h]      period of the diurnal clock
 const Ω      = 2π / T_DAY                        # [rad/h]  clock angular frequency
-const NDAYS  = 5                                 # [-]      default simulated days
+const NDAYS  = 15                                 # [-]      default simulated days
 const DT     = 0.1                               # [h]      default output sampling step (saveat)
 
 const NSTATE = 12
@@ -90,7 +90,7 @@ function base_params()
         L      = (12.0, 12.0),
         Vf     = (75.0, 75.0),
         β      = (13.5, 12.0),
-        α      = (1.0, 1.0),
+        α      = (3.0, 5.0),
         θ      = (1.25, 1.20),
         ρroad  = (0.65, 0.65),
         γroad  = (0.005, 0.005),
@@ -105,13 +105,13 @@ function base_params()
         μtr    = (1.8, 1.8),
         ρtrain = (0.30, 0.30),
         γtrain = (0.005, 0.005),
-        Δtrain = (0.35, 0.35),
+        Δtrain = (2.35, 2.35),
         mtrain = 8.0,
         wtrain = ((1.0, 0.0), (0.0, 1.0)),
         n0     = (4.0, 4.0),
         Δn     = (8.0, 8.0),
         mn     = 8.0,
-        wn     = ((1.0, 1.0), (1.0, 1.0)),        # trains shuttle: symmetric schedule
+        wn     = ((1.0, 0.0), (0.0, 1.0)),        # trains shuttle: symmetric schedule
         Kstar  = (200.0, 200.0),
         κ      = 1.8,
         εrail  = (12_000.0, 12_000.0),
