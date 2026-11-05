@@ -97,7 +97,7 @@ function base_params()
         Δroad  = (0.30, 0.30),
         mroad  = 8.0,
         hpk    = (8.0, 17.0),                     # AM / PM peak hours
-        wroad  = ((1.0, 0.12), (0.12, 1.0)),      # (AM, PM) weights per direction
+        wroad  = ((1.0, 0.0), (0.0, 1.0)),      # (AM, PM) weights per direction
         ε0     = (400.0, 400.0),
         η      = (0.5, 0.5),
         # ---- rail -----------------------------------------------------------
@@ -107,7 +107,7 @@ function base_params()
         γtrain = (0.005, 0.005),
         Δtrain = (0.35, 0.35),
         mtrain = 8.0,
-        wtrain = ((1.0, 0.12), (0.12, 1.0)),
+        wtrain = ((1.0, 0.0), (0.0, 1.0)),
         n0     = (4.0, 4.0),
         Δn     = (8.0, 8.0),
         mn     = 8.0,
