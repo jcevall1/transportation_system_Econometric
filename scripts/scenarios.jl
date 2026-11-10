@@ -41,14 +41,14 @@ const OUTDIR = joinpath(ROOT, "results")           # generated artifacts (git-ig
 #   transit    — rail-capacity investment shifting commuters off the road
 #   disruption — rail service cut with demand explicitly reallocated to the road
 #   demandmgmt — congestion pricing (α = 2, self-limiting regime), peak spreading
-#                (m 8→4, amplitude rescaled to hold daily trips) and carpooling (θ↑)
+#                (m 8→4, amplitude rescaled to hold daily trips) and carpooling as in baseline (θ↑)
 const SCENARIOS = [
     (name = "baseline",   label = "Baseline commute",  short = "Baseline",
      color = "#1f77b4",   ls = :solid,
      ovr   = NamedTuple()),
     (name = "transit",    label = "Transit-oriented",  short = "Transit",
      color = "#2ca02c",   ls = :dash,
-     ovr   = (ρtrain = (0.50, 0.50), ρroad = (0.45, 0.45), n0 = (8.0, 8.0), Δn = (14.0, 14.0),
+     ovr   = (ρtrain = (0.60, 0.60), ρroad = (0.35, 0.35), n0 = (8.0, 8.0), Δn = (14.0, 14.0),
               Kstar = (260.0, 260.0), κ = 2.4, Δroad = (0.18, 0.18), β = (9.0, 8.0),
               θ = (1.35, 1.30), εrail = (6_000.0, 6_000.0))),
     (name = "disruption", label = "Rail disruption",   short = "Disruption",
@@ -57,7 +57,7 @@ const SCENARIOS = [
               κ = 1.2, Δroad = (0.45, 0.45), β = (18.0, 16.0), θ = (1.10, 1.10))),
     (name = "demandmgmt", label = "Demand management", short = "Demand mgmt",
      color = "#9467bd",   ls = :dot,
-     ovr   = (α = (2.0, 2.0), mroad = 4.0, Δroad = (0.22, 0.22), θ = (1.45, 1.40))),
+     ovr   = (α = (2.0, 4.0), mroad = 4.0, Δroad = (0.22, 0.22), θ = (1.45, 1.40))),
 ]
 
 # -----------------------------------------------------------------------------

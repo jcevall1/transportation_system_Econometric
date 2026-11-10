@@ -1,13 +1,13 @@
 # =============================================================================
 #  plots.jl — publication figures for the two-patch traffic model (Plots.jl/GR)
 #  ---------------------------------------------------------------------------
-#  Shared style (`PLT_KW`), the panel / series / layout helpers and the five
+#  Shared style (`PLT_KW`), the panel / series / layout helpers and the six
 #  2 × 2 composite figures.  Every builder takes `(results, scen; outdir)` and
 #  returns the composed `Plots.Plot` after saving PNG + PDF into `outdir`.
 #  Scenario colour and line style come from the scenario NamedTuple fields
 #  `sc.color` and `sc.ls` (see scenarios.jl).
 #
-#  Dependencies : utils.jl (`utility_features`, `pooled_elasticity`), Plots, Printf
+#  Dependencies : utils.jl (`utility_features`, `pooled_elasticity`, `trapz`), Plots, Printf
 #  Include order: src/model.jl → src/utils.jl → src/plots.jl → scripts/scenarios.jl
 # =============================================================================
 
@@ -71,7 +71,7 @@ end
 """
     plot_occupancy(results, scen; outdir) -> Plots.Plot
 
-Figure 1: patch populations X₁, X₂ and corridor densities C₁₂, C₂₁ over the
+Figure 2: patch populations X₁, X₂ and corridor densities C₁₂, C₂₁ over the
 analysis day for every scenario.
 """
 function plot_occupancy(results, scen; outdir)
@@ -87,14 +87,14 @@ function plot_occupancy(results, scen; outdir)
         series!(p4, sc, d.hod, d.C[:, 2])
     end
     plt = compose(p1, p2, p3, p4)
-    savefig2(plt, "fig1_occupancy", outdir)
+    savefig2(plt, "fig2_occupancy", outdir)
     return plt
 end
 
 """
     plot_speed_emissions(results, scen; outdir) -> Plots.Plot
 
-Figure 2: corridor speeds against the free-flow limit, the road CO2 emission
+Figure 3: corridor speeds against the free-flow limit, the road CO2 emission
 rate (log scale) and daily CO2 totals stacked by mode.
 """
 function plot_speed_emissions(results, scen; outdir)
@@ -121,68 +121,72 @@ function plot_speed_emissions(results, scen; outdir)
          xticks = (1:ns, shorts), xrotation = 12)
     bar!(p4, 1:ns, Er; label = "road", color = COL_ROAD, bar_width = 0.6)
     plt = compose(p1, p2, p3, p4)
-    savefig2(plt, "fig2_speed_emissions", outdir)
+    savefig2(plt, "fig3_speed_emissions", outdir)
     return plt
 end
 
 """
     plot_rail(results, scen; outdir) -> Plots.Plot
 
-Figure 3: one panel per scenario with rail demand, realised boarding, scheduled
-seat capacity and arrivals for direction 1→2 on a common vertical axis; the
-gap between demand and boarding is ridership left on the platform.
+Figure 4: one panel per scenario with rail demand (grey), realised boarding
+(solid), arrivals (dotted) and scheduled seat capacity (dashed) on a common
+vertical axis, for both directions overlaid: 1→2 in full colour (morning peak)
+and 2→1 in a lighter tone (evening peak). The seat capacity is drawn once
+because the schedule is symmetric (n₁₂ = n₂₁, trains shuttle). The gap between
+demand and boarding is ridership left on the platform.
 """
 function plot_rail(results, scen; outdir)
-    ymax = 1.08 * maximum(max(maximum(results[sc.name].diag.Dem[:, 1]),
-                              maximum(results[sc.name].diag.cap[:, 1])) * results[sc.name].p.M
-                          for sc in scen)
+    ymax = 1.08 * maximum(max(maximum(results[sc.name].diag.Dem), maximum(results[sc.name].diag.cap)) *
+                          results[sc.name].p.M for sc in scen)
     panels = map(enumerate(scen)) do (i, sc)
         d = results[sc.name].diag;  M = results[sc.name].p.M;  c = sc.color
-        q = panel("($('a' + i - 1)) $(sc.label): rail 1→2"; ylabel = "people / h",
+        q = panel("($('a' + i - 1)) $(sc.label): rail 1→2 and 2→1"; ylabel = "people / h",
                   ylims = (0, ymax), legend = (i == 1 ? :topright : false))
-        plot!(q, d.hod, d.Dem[:, 1] .* M; label = "demand",        color = :gray, lw = 1.6)
-        plot!(q, d.hod, d.B[:, 1]   .* M; label = "boarding",      color = c,     lw = 1.8)
-        plot!(q, d.hod, d.cap[:, 1] .* M; label = "seat capacity", color = c,     lw = 1.4, ls = :dash)
-        plot!(q, d.hod, d.Arr[:, 1] .* M; label = "arrivals",      color = c,     lw = 1.4, ls = :dot)
+        for (k, tag, α) in ((1, "1→2", 1.0), (2, "2→1", 0.45))     # direction, label, opacity
+            plot!(q, d.hod, d.Dem[:, k] .* M; label = "demand "   * tag, color = :gray, lw = 1.6, alpha = α)
+            plot!(q, d.hod, d.B[:, k]   .* M; label = "boarding " * tag, color = c,     lw = 1.8, alpha = α)
+            plot!(q, d.hod, d.Arr[:, k] .* M; label = "arrivals " * tag, color = c,     lw = 1.4, ls = :dot, alpha = α)
+        end
+        plot!(q, d.hod, d.cap[:, 1] .* M; label = "seat capacity (both)", color = c, lw = 1.4, ls = :dash)
         q
     end
     plt = compose(panels...)
-    savefig2(plt, "fig3_rail_performance", outdir)
+    savefig2(plt, "fig4_rail_performance", outdir)
     return plt
 end
 
 """
     plot_forcing(results, scen; outdir) -> Plots.Plot
 
-Figure 4: scenario forcing (road trip-generation rate, train frequency,
-mode-eligible shares) and the numerical conservation check of both invariants
-over the full simulation.
+Figure 1: scenario forcing. (a) Road trip-generation rate γroad,12(u,v) — the
+demand-management profile is lower and wider than the baseline with a similar
+daily integral; (b) the same for direction 2→1, γroad,21(u,v), the evening-peaked
+mirror image; (c) scheduled train frequency n₁₂(u,v) with the shared double-peak
+structure of the commute; (d) mode-eligible population shares ρ (rail, road,
+stay). The conservation check is reported in `model_report.txt` and in the
+`drift_*` columns of `scenario_comparison.csv`.
 """
 function plot_forcing(results, scen; outdir)
     ns     = length(scen)
     shorts = [sc.short for sc in scen]
-    tend   = results[scen[1].name].diag.drift.tfull[end]
     p1 = panel("(a) Road trip-generation rate γroad,1→2"; ylabel = "1/h", legend = :topright)
-    p2 = panel("(b) Scheduled train frequency n₁₂";       ylabel = "trains / h", legend = false)
-    p3 = plot(; title = "(c) Mode-eligible population shares ρ", ylabel = "share",
+    p2 = panel("(b) Road trip-generation rate γroad,2→1"; ylabel = "1/h", legend = false)
+    p3 = panel("(c) Scheduled train frequency n₁₂";       ylabel = "trains / h", legend = false)
+    p4 = plot(; title = "(d) Mode-eligible population shares ρ", ylabel = "share",
                 ylims = (0, 1.05), PLT_KW..., legend = :topright)
-    p4 = plot(; title = "(d) Conservation drift |I(t) − I(0)| (solid: people, dotted: fleet)",
-                xlabel = "time [h]", ylabel = "drift", yscale = :log10, xticks = 0:24:tend,
-                PLT_KW..., legend = :topright)
     for sc in scen
         d = results[sc.name].diag
-        series!(p1, sc, d.hod, d.gro[:, 1])
-        series!(p2, sc, d.hod, d.ntr[:, 1])
-        series!(p4, sc, d.drift.tfull, max.(abs.(d.drift.people),   1e-18); ls = :solid)
-        series!(p4, sc, d.drift.tfull, max.(abs.(d.drift.vehicles), 1e-18); label = "", ls = :dot)
+        series!(p1, sc, d.hod, d.gro[:, 1])          # γroad,12(u,v): morning-peaked
+        series!(p2, sc, d.hod, d.gro[:, 2])          # γroad,21(u,v): evening-peaked
+        series!(p3, sc, d.hod, d.ntr[:, 1])          # n₁₂(u,v): symmetric double peak
     end
     ρt = [results[sc.name].p.ρtrain[1] for sc in scen]
     ρr = [results[sc.name].p.ρroad[1]  for sc in scen]
-    bar!(p3, 1:ns, ones(ns);  label = "stay", color = :lightgray, bar_width = 0.6, xticks = (1:ns, shorts))
-    bar!(p3, 1:ns, ρt .+ ρr;  label = "road", color = COL_ROAD,   bar_width = 0.6)
-    bar!(p3, 1:ns, ρt;        label = "rail", color = COL_RAIL,   bar_width = 0.6)
+    bar!(p4, 1:ns, ones(ns);  label = "stay", color = :lightgray, bar_width = 0.6, xticks = (1:ns, shorts))
+    bar!(p4, 1:ns, ρt .+ ρr;  label = "road", color = COL_ROAD,   bar_width = 0.6)
+    bar!(p4, 1:ns, ρt;        label = "rail", color = COL_RAIL,   bar_width = 0.6)
     plt = compose(p1, p2, p3, p4)
-    savefig2(plt, "fig4_forcing_conservation", outdir)
+    savefig2(plt, "fig1_forcing", outdir)
     return plt
 end
 
@@ -236,16 +240,58 @@ function plot_welfare(results, scen; outdir, alpha = 0.5)
     return plt
 end
 
+
+"""
+    plot_demand(results, scen; outdir) -> Plots.Plot
+
+Figure 9: demand functions by mode. (a) Per-capita trip-generation rates in
+direction 1→2 — the road demand function γroad(u,v) by scenario and the rail
+demand function γtrain(u,v) (black; common to all scenarios) — i.e. the
+raised-cosine windows of §2.7 that drive departures; (b) the realised private
+demand they generate, people departing by car per hour, ϑ₁₂ D₁₂ M; (c) the
+realised public demand, people joining the station queue per hour, Dem₁₂ M;
+(d) daily person-trips demanded per capita by mode and scenario (stacked).
+Direction 2→1 mirrors 1→2 with the evening peak (AM/PM weights swapped).
+"""
+function plot_demand(results, scen; outdir)
+    p1 = panel("(a) Per-capita demand functions, 1→2";        ylabel = "trip-generation rate [1/h]", legend = :topright)
+    p2 = panel("(b) Private: people departing by car, 1→2";   ylabel = "people / h", legend = false)
+    p3 = panel("(c) Public: people joining the rail queue, 1→2"; ylabel = "people / h", legend = false)
+    p4 = plot(; title = "(d) Daily demand per capita by mode", ylabel = "person-trips / capita / day",
+                PLT_KW..., legend = :topleft)
+    for sc in scen
+        r = results[sc.name];  d = r.diag;  p = r.p
+        ϑ = p.θ .* (p.Nveh / p.M)
+        series!(p1, sc, d.hod, d.gro[:, 1])                       # road demand function γroad,12
+        series!(p2, sc, d.hod, ϑ[1] .* d.D[:, 1] .* p.M)          # people/h leaving by car
+        series!(p3, sc, d.hod, d.Dem[:, 1] .* p.M)                # people/h entering the queue
+    end
+    d0 = results[scen[1].name].diag
+    plot!(p1, d0.hod, d0.gtr[:, 1]; color = :black, lw = 1.6, label = "rail γtrain (all scenarios)")
+    ns     = length(scen)
+    shorts = [sc.short for sc in scen]
+    road   = [begin r = results[sc.name];  ϑ = r.p.θ .* (r.p.Nveh / r.p.M);  d = r.diag
+                    trapz(d.t, ϑ[1] .* d.D[:, 1] .+ ϑ[2] .* d.D[:, 2]) end for sc in scen]
+    rail   = [begin d = results[sc.name].diag;  trapz(d.t, d.Dem[:, 1] .+ d.Dem[:, 2]) end for sc in scen]
+    bar!(p4, 1:ns, road .+ rail; label = "rail", color = COL_RAIL, bar_width = 0.6,
+         xticks = (1:ns, shorts), xrotation = 12)
+    bar!(p4, 1:ns, road; label = "road", color = COL_ROAD, bar_width = 0.6)
+    plt = compose(p1, p2, p3, p4)
+    savefig2(plt, "fig9_demand", outdir)
+    return plt
+end
+
 """
     plot_all(results, scen; outdir) -> NamedTuple
 
-Build and save the five composite figures; returns them as
-`(; occupancy, speed_emissions, rail, forcing, welfare)`.
+Build and save the six composite figures in their numbering order; returns them
+as `(; forcing, occupancy, speed_emissions, rail, welfare, demand)`.
 """
 function plot_all(results, scen; outdir)
-    return (; occupancy       = plot_occupancy(results, scen; outdir),
+    return (; forcing         = plot_forcing(results, scen; outdir),
+              occupancy       = plot_occupancy(results, scen; outdir),
               speed_emissions = plot_speed_emissions(results, scen; outdir),
               rail            = plot_rail(results, scen; outdir),
-              forcing         = plot_forcing(results, scen; outdir),
-              welfare         = plot_welfare(results, scen; outdir))
+              welfare         = plot_welfare(results, scen; outdir),
+              demand          = plot_demand(results, scen; outdir))
 end

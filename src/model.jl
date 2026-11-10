@@ -107,14 +107,14 @@ function base_params()
         γtrain = (0.005, 0.005),
         Δtrain = (2.35, 2.35),
         mtrain = 8.0,
-        wtrain = ((1.0, 0.0), (0.0, 1.0)),
+        wtrain = ((1.0, 0.0), (0.0, 1.0)), # (AM, PM) weights per direction per direction
         n0     = (4.0, 4.0),
         Δn     = (8.0, 8.0),
         mn     = 8.0,
         wn     = ((1.0, 0.0), (0.0, 1.0)),        # trains shuttle: symmetric schedule
         Kstar  = (200.0, 200.0),
         κ      = 1.8,
-        εrail  = (12_000.0, 12_000.0),
+        εrail  = (12_000.0, 12_000.0), # Emission factor (to be searched in papers/reports add reference)
     )
 end
 
