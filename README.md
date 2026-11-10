@@ -351,7 +351,7 @@ all series refer to the final simulated day, after the initial-condition transie
  
 ![Figure 1](results/fig1_forcing.png)
  
-**Figure 1 — Forcing.** (a) Road trip-generation rate $`\gamma^{\mathrm{road}}_{12}(u,v)`$:
+**Figure 1 — Demand Functions.** (a) Road trip-generation rate $`\gamma^{\mathrm{road}}_{12}(u,v)`$:
 the demand-management profile is lower and wider than the baseline with a similar daily
 integral (1.74 vs. 1.70 trips per capita per day). (b) Road trip-generation rate
 $`\gamma^{\mathrm{road}}_{21}(u,v)`$: the evening-peaked mirror image, with the same
@@ -385,7 +385,7 @@ disruption) — a 3.2-fold spread driven almost entirely by the road component.
  
 ![Figure 4](results/fig4_rail_performance.png)
  
-**Figure 4 — Rail performance in both directions.** One panel per scenario: train demand
+**Figure 4 — Rail performance.** One panel per scenario: train demand
 (grey), realised boarding (solid) and arrivals (dotted) for direction 1→2 in full colour
 (morning peak) and for 2→1 in a lighter tone (evening peak), with the scheduled seat capacity
 (dashed) drawn once because the schedule is symmetric ($`n_{12} = n_{21}`$, trains shuttle).
