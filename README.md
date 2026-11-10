@@ -240,23 +240,31 @@ amplitude 0.35 /h, off-peak floors 0.005 /h.
   without new rail capacity?*
 
 ## 5. Code organization
-
+ 
 ```
 ├── src/
 │   ├── model.jl        constants, state layout, base_params, transfer functions, fluxes, rhs!, solve_scenario
 │   ├── utils.jl        trapz, mstat, elasticity (pinv), utility_features, diagnostics, export_csv, write_report
-│   └── plots.jl        shared style, panel/series helpers, the five 2×2 composite figures, plot_all
+│   ├── plots.jl        shared style, panel/series helpers, the six 2×2 composite figures, plot_all
+│   ├── choice.jl       random-utility logit mode choice: utility, generalised cost, value of time,
+│   │                   elasticities, equilibrium, adaptive dshares!, mixed logit, mode_split hook
+│   ├── classes.jl      two-income-class model with endogenous mode choice: fluxes2, rhs2!, diagnostics2,
+│   │                   logsum welfare by class, export_csv2, write_report2
+│   └── plots_classes.jl   Figures 7–8 (class choice and class outcomes)
 ├── scripts/
-│   └── scenarios.jl    entry point: SCENARIOS (vector of NamedTuples), run_scenario, main()
+│   ├── scenarios.jl    entry point: SCENARIOS (vector of NamedTuples), run_scenario, main()
+│   ├── mode_choice_demo.jl   Figure 6 and the mode-choice tables (demo_choice)
+│   └── scenarios_classes.jl  the four scenarios with two income classes (run_scenario2, main2)
 ├── test/
-│   └── reference_metrics_scipy.csv   independent SciPy twin of the same metrics (regression check)
+│   ├── reference_metrics_scipy.csv         SciPy twin of scenario_comparison.csv (regression check)
+│   └── reference_class_metrics_scipy.csv   SciPy twin of class_metrics.csv
 └── results/            generated artifacts; only the PNG figures are tracked
 ```
-
+ 
 Dependency chain: `src/model.jl → src/utils.jl → src/plots.jl → scripts/scenarios.jl`. Only
 the driver knows the scenario list and the output directory; every post-processing and plotting
 routine takes `(results, scen; outdir)` explicitly.
-
+ 
 | equation (section) | routine | file |
 |---|---|---|
 | raised-cosine window, bimodal profile (2.7) | `bump`, `diurnal` | `src/model.jl` |
@@ -270,9 +278,19 @@ routine takes `(results, scen; outdir)` explicitly.
 | Cobb–Douglas features (§8) | `utility_features` | `src/utils.jl` |
 | pseudo-inverse OLS and elasticities (§8) | `elasticity`, `pooled_elasticity`, `cross_elasticity` | `src/utils.jl` |
 | CSV tables and text report | `export_csv`, `write_report` | `src/utils.jl` |
-| Figures 1–5 | `plot_occupancy`, `plot_speed_emissions`, `plot_rail`, `plot_forcing`, `plot_welfare`, `plot_all` | `src/plots.jl` |
+| Figures 1–5, 9 | `plot_occupancy`, `plot_speed_emissions`, `plot_rail`, `plot_forcing`, `plot_welfare`, `plot_demand`, `plot_all` | `src/plots.jl` |
 | scenarios and workflow (§4) | `SCENARIOS`, `run_scenario`, `main` | `scripts/scenarios.jl` |
-
+| systematic utility, generalised cost, value of time (2.10) | `utility`, `gencost`, `vot` | `src/choice.jl` |
+| logit shares, class aggregation, elasticities (2.10) | `logit`, `blogit`, `shares`, `aggregate`, `elasticity`, `mixed_shares` | `src/choice.jl` |
+| endogenous times and costs (2.10) | `ttime_road`, `ttime_rail`, `cost_road`, `cost_rail`, `bpr` | `src/choice.jl` |
+| instantaneous / adaptive closure, coupling hook (2.10) | `equilibrium`, `dshares!`, `mode_split`, `rum_shares` | `src/choice.jl` |
+| mode-choice demonstration | `demo_choice` | `scripts/mode_choice_demo.jl` |
+| two-class state layout and parameters (2.11) | `ix`, `ixs`, `base_params2` | `src/classes.jl` |
+| two-class fluxes, dynamics, solver (2.11) | `fluxes2`, `rhs2!`, `init_state2`, `solve_scenario2` | `src/classes.jl` |
+| class diagnostics, logsum welfare, export (2.11) | `lse`, `diagnostics2`, `export_csv2`, `write_report2` | `src/classes.jl` |
+| Figures 7–8 | `class_bars!`, `plot_class_choice`, `plot_class_outcomes`, `plot_all2` | `src/plots_classes.jl` |
+| two-class scenarios and workflow | `CHOICE_OVR`, `run_scenario2`, `main2` | `scripts/scenarios_classes.jl` |
+ 
 ## 6. Running the model
  
 ```bash
@@ -285,12 +303,14 @@ missing (opt out with `TWOPATCH_NO_INSTALL=1`), solves the four scenarios and wr
  
 | artifact | content |
 |---|---|
-| `fig1_occupancy.{png,pdf}` | patch populations and corridor densities |
-| `fig2_speed_emissions.{png,pdf}` | corridor speeds, road CO₂ rate, daily CO₂ by mode |
-| `fig3_rail_performance.{png,pdf}` | rail demand, boarding, seat capacity and arrivals per scenario |
-| `fig4_forcing_conservation.{png,pdf}` | diurnal forcing, mode shares, conservation drift |
+| `fig1_forcing.{png,pdf}` | road demand profiles in both directions, train frequency, mode shares |
+| `fig2_occupancy.{png,pdf}` | patch populations and corridor densities |
+| `fig3_speed_emissions.{png,pdf}` | corridor speeds, road CO₂ rate, daily CO₂ by mode |
+| `fig4_rail_performance.{png,pdf}` | rail demand, boarding, seat capacity and arrivals per scenario, both directions |
 | `fig5_welfare_elasticity.{png,pdf}` | Cobb–Douglas indifference map, U, MRS, pooled elasticity fit |
+| `fig9_demand.{png,pdf}` | demand functions by mode, realised road and rail demand flows, daily demand per mode |
 | `fig6_mode_choice.{png,pdf}` (demo) | generalised costs, class shares, equilibrium with feedback, adaptive adjustment |
+| `fig7_class_choice.{png,pdf}`, `fig8_class_outcomes.{png,pdf}` (two-class run) | class car shares, rail wait, consumer surplus; rail share, minutes, money, CO₂ by class |
 | `scenario_comparison.csv` | one row per scenario: daily totals, operational, welfare and elasticity metrics |
 | `timeseries_stats.csv`, `elasticities.csv`, `timeseries_<scenario>.csv` | statistics, regressions, full series |
 | `model_report.txt` | model properties, parameter overrides, metrics and the conservation check |
@@ -304,6 +324,15 @@ julia scripts/mode_choice_demo.jl
 which writes `fig6_mode_choice.{png,pdf}`, `mode_choice_classes.csv` (class parameters,
 values of time, free-flow shares, logit elasticities), `mode_choice_equilibrium.csv`
 (fixed point vs. demand) and `mode_choice_rum.csv` (Monte-Carlo Gumbel check).
+ 
+The two-class version of the four scenarios:
+ 
+```bash
+julia scripts/scenarios_classes.jl
+```
+ 
+which writes `fig7_class_choice.{png,pdf}`, `fig8_class_outcomes.{png,pdf}`, `class_metrics.csv`
+(one row per scenario × class), `class_system.csv` and `class_report.txt`.
  
 Interactive use:
  
@@ -320,9 +349,22 @@ julia> main(scen = SCENARIOS[1:2], outdir = "results/quick", alg = Rodas5P())
 Figures are produced by `src/plots.jl` and regenerated by every run of `scripts/scenarios.jl`;
 all series refer to the final simulated day, after the initial-condition transient.
  
-![Figure 1](results/fig1_occupancy.png)
+![Figure 1](results/fig1_forcing.png)
  
-**Figure 1 — Patch occupancy and corridor densities.** (a, b) Fraction of the population in
+**Figure 1 — Demand Functions.** (a) Road trip-generation rate $`\gamma^{\mathrm{road}}_{12}(u,v)`$:
+the demand-management profile is lower and wider than the baseline with a similar daily
+integral (1.74 vs. 1.70 trips per capita per day). (b) Road trip-generation rate
+$`\gamma^{\mathrm{road}}_{21}(u,v)`$: the evening-peaked mirror image, with the same
+ordering of the scenarios. (c) Scheduled train frequency $`n_{12}(u,v)`$ with the shared
+double-peak structure of the commute (peaks of 12, 22 and 4 trains/h). (d) Mode-eligible
+population shares $`\rho`$ per scenario, stacked as rail, road and neither. The numerical
+conservation check — drift of the population and fleet invariants of order
+$`10^{-15}`$–$`10^{-13}`$ over the whole run — is reported in `model_report.txt` and in the
+`drift_people`, `drift_vehicles` columns of `scenario_comparison.csv`.
+ 
+![Figure 2](results/fig2_occupancy.png)
+ 
+**Figure 2 — Patch occupancy and corridor densities.** (a, b) Fraction of the population in
 the residential and commercial patches over one 24-h cycle: the morning exodus from patch 1
 and the evening return are visible in every scenario. (c, d) Vehicle density on the two
 corridors. The rail-disruption scenario carries by far the most vehicles, yet its diurnal
@@ -330,9 +372,9 @@ swing in patch occupancy is not proportionally larger: the departure-suppression
 $`e^{-\alpha\beta C}`$ partly offsets the reallocation of demand from rail to road rather than
 simply relocating the same completed trips onto a different mode.
  
-![Figure 2](results/fig2_speed_emissions.png)
+![Figure 3](results/fig3_speed_emissions.png)
  
-**Figure 2 — Congestion, speed and emissions.** (a, b) Mean corridor speed
+**Figure 3 — Congestion, speed and emissions.** (a, b) Mean corridor speed
 $`V^{\mathrm f}e^{-\beta C}`$ against the 75 mi/h free-flow limit (dashed). Peak-period speed
 falls to about 64 mi/h under baseline conditions and only to about 72 mi/h in the
 transit-oriented scenario, but collapses to about 46 mi/h when rail service is cut and demand
@@ -341,25 +383,19 @@ capacity. (c) Road CO₂ emission rate on a logarithmic scale. (d) Daily CO₂ b
 141 t (transit-oriented), 235 t (demand management), 263 t (baseline) and 446 t (rail
 disruption) — a 3.2-fold spread driven almost entirely by the road component.
  
-![Figure 3](results/fig3_rail_performance.png)
+![Figure 4](results/fig4_rail_performance.png)
  
-**Figure 3 — Rail performance, direction 1→2.** Demand (grey), realised boarding (solid),
-scheduled seat capacity (dashed) and arrivals (dotted) on a common axis; the gap between
-demand and boarding is ridership left on the platform. Under baseline conditions demand
-exceeds the 2 400 passengers/h capacity for about 13 % of the day around the morning peak, so
-ridership is capacity-constrained; the transit-oriented scenario keeps capacity above demand
-throughout the day; in the rail-disruption scenario demand has already been reallocated away
-from rail and stays well below the reduced capacity.
- 
-![Figure 4](results/fig4_forcing_conservation.png)
- 
-**Figure 4 — Forcing and conservation.** (a) Road trip-generation rate
-$`\gamma^{\mathrm{road}}_{12}(u,v)`$: the demand-management profile is lower and wider than the
-baseline with a similar daily integral. (b) Scheduled train frequency $`n_{12}`$ with the shared
-double-peak structure of the commute. (c) Mode-eligible population shares. (d) Drift of the
-population invariant (solid) and the fleet invariant (dotted) over the five simulated days:
-both stay at $`10^{-15}`$–$`10^{-13}`$, consistent with floating-point rounding rather than a
-mass-balance violation.
+**Figure 4 — Rail performance.** One panel per scenario: train demand
+(grey), realised boarding (solid) and arrivals (dotted) for direction 1→2 in full colour
+(morning peak) and for 2→1 in a lighter tone (evening peak), with the scheduled seat capacity
+(dashed) drawn once because the schedule is symmetric ($`n_{12} = n_{21}`$, trains shuttle).
+The gap between demand and boarding is ridership left on the platform. Under baseline
+conditions demand exceeds the 2 400 passengers/h capacity for about three hours around each
+peak (3.1 h in the morning, 3.5 h in the evening, when the commercial patch holds everyone
+who commuted in and demand peaks at 2 900/h instead of 2 700/h), so ridership is
+capacity-constrained in both directions; the transit-oriented scenario keeps capacity above
+demand throughout the day in both directions; in the rail-disruption scenario demand has
+already been reallocated away from rail and stays well below the reduced capacity.
  
 ![Figure 5](results/fig5_welfare_elasticity.png)
  
@@ -383,22 +419,83 @@ emission factor rises.
 ![Figure 6](results/fig6_mode_choice.png)
  
 **Figure 6 — Mode choice as a random-utility logit (two income classes).** (a) Generalised
-cost `$`C + vT`$` of car (solid) and transit (dashed) against car travel time, with
-`$`v_H = 30`$` and `$`v_L = 10`$` \$/h; the markers are the indifference times — about 31 min
+cost $`C + vT`$ of car (solid) and transit (dashed) against car travel time, with
+$`v_H = 30`$ and $`v_L = 10`$ \$/h; the markers are the indifference times — about 31 min
 for the lower-income class and 55 min for the higher-income class, which values the time
 lost on the slower transit trip far more. (b) Car share by class, the latent-class aggregate
 and, dotted, a mixed logit integrating over a lognormal value of time for the lower-income
-class. (c) Instantaneous equilibrium `$`s = p(T(F(s)))`$` against travel demand with the
+class. (c) Instantaneous equilibrium $`s = p(T(F(s)))`$ against travel demand with the
 congestion feedback through the BPR function: the aggregate car share falls from 0.70 to
 0.56 as demand grows to 15 000 trips/h while the no-feedback share stays flat. (d) Adaptive
-adjustment `$`\dot s = \lambda(p - s)`$` after the parking charge rises from 4 to 10 \$: both
+adjustment $`\dot s = \lambda(p - s)`$ after the parking charge rises from 4 to 10 \$: both
 classes relax to the new equilibrium (dotted), the lower-income class moving more because
 its cost sensitivity is higher.
  
-| class | weight | `$`\beta^C`$` (1/\$) | `$`\beta^T`$` (1/h) | value of time (\$/h) | `$`\alpha_{\mathrm{car}}`$` | car share at free flow | own time elasticity | own cost elasticity |
+| class | weight | $`\beta^C`$ (1/\$) | $`\beta^T`$ (1/h) | value of time (\$/h) | $`\alpha_{\mathrm{car}}`$ | car share at free flow | own time elasticity | own cost elasticity |
 |---|---|---|---|---|---|---|---|---|
 | higher income | 0.40 | 0.04 | 1.20 | 30 | 1.0 | 0.870 | −0.025 | −0.047 |
 | lower income | 0.60 | 0.10 | 1.00 | 10 | 0.0 | 0.588 | −0.066 | −0.369 |
+ 
+![Figure 7](results/fig7_class_choice.png)
+ 
+**Figure 7 — Mode choice by income class across scenarios.** (a, b) Adaptive car share
+$`s_{g,12}(t)`$ of the higher- and lower-income class. Outside the disruption the shares
+are almost flat over the day because the baseline road time barely moves the utilities;
+the policies shift the *level*: the transit package lowers the lower-income car share from
+0.59 to 0.43 and the higher-income share from 0.87 to 0.78, the parking charge lowers them
+to 0.52 and 0.86. (c) Endogenous platform wait $`Q/B`$ in direction 1→2: 33 min at the
+baseline ($`1/\kappa`$), 25 min with the transit package, and a morning peak of about
+110 min when rail service is cut — which is what pushes both classes to the car within the
+day in (a, b), the self-limiting response of ridership to crowding. (d) Change in the
+trip-weighted consumer surplus by class relative to the baseline: the transit package is
+worth about 3.9 \$ per trip to both classes; the disruption costs 4.5–4.8 \$ per trip; the
+parking charge costs the higher-income class 2.4 \$ per trip but the lower-income class
+only 1.6, because the latter switches to rail rather than paying.
+ 
+![Figure 8](results/fig8_class_outcomes.png)
+ 
+**Figure 8 — Class outcomes by scenario.** (a) Realised rail share of trips: 15 % vs. 45 %
+at the baseline for the higher- and lower-income class, 23 % vs. 58 % with the transit
+package, 5 % vs. 23 % under disruption. (b) Door-to-door time per trip: the lower-income
+class spends about twice as long travelling (36–40 min vs. 17–21 min) because it rides the
+slower mode. (c) Money spent on travel per capita per day and (d) attributable CO₂ per
+capita per day: the transit package lowers both for both classes; the disruption raises
+spending and emissions most for the lower-income class in relative terms, and the parking
+charge raises higher-income spending by 3.6 \$ per day while lowering its emissions.
+ 
+| scenario | class | trips / capita | rail share | car share $`s_{12}`$ | CS (\$/trip) | ΔCS vs. baseline | min / trip | \$ / capita / day | kg CO₂ / capita / day |
+|---|---|---|---|---|---|---|---|---|---|
+| Baseline | higher income | 1.28 | 15 % | 0.87 | 14.14 | — | 19 | 10.49 | 4.84 |
+| Baseline | lower income | 1.34 | 45 % | 0.59 | −5.45 | — | 36 | 8.56 | 4.25 |
+| Transit-oriented | higher income | 0.94 | 23 % | 0.78 | 18.00 | +3.86 | 21 | 6.62 | 3.09 |
+| Transit-oriented | lower income | 0.94 | 58 % | 0.43 | −1.63 | +3.82 | 38 | 4.72 | 2.57 |
+| Rail disruption | higher income | 1.56 | 5 % | 0.95 | 9.63 | −4.51 | 17 | 15.37 | 7.45 |
+| Rail disruption | lower income | 1.55 | 23 % | 0.77 | −10.22 | −4.77 | 36 | 13.23 | 6.42 |
+| Demand management | higher income | 1.33 | 17 % | 0.86 | 11.78 | −2.36 | 20 | 14.08 | 4.23 |
+| Demand management | lower income | 1.39 | 52 % | 0.52 | −7.02 | −1.57 | 40 | 10.23 | 3.55 |
+ 
+The level of the consumer surplus is only defined up to the normalisation of the mode
+constants; differences across scenarios within a class are the meaningful quantity.
+ 
+![Figure 9](results/fig9_demand.png)
+ 
+**Figure 9 — Demand functions for private and public transportation.** (a) The per-capita
+trip-generation rates of §2.7 in direction 1→2: the road demand function
+$`\gamma^{\mathrm{road}}(u,v)`$ by scenario (peak 0.30 /h at the baseline, 0.46 under
+disruption, 0.19 with the transit package, 0.23 but wider under demand management) and
+the rail demand function $`\gamma^{\mathrm{train}}(u,v)`$ (black, peak 0.36 /h, common to
+all scenarios). (b) The private demand these functions generate, people departing by car
+per hour, $`\vartheta_{12} D_{12} M`$: about 4 300 /h at the baseline peak, 6 300 under
+disruption, 2 100 with the transit package, 3 200 under demand management. (c) The public
+demand, people joining the station queue per hour, $`\mathrm{Dem}_{12} M`$: 2 700 /h at the
+baseline, 4 700 with the transit package, 460 under disruption. The realised flows in (b, c)
+peak around 07:00 although the functions in (a) peak at 08:00, because demand is the rate
+times the people still in the residential patch, which is drained as the morning goes on.
+(d) Daily person-trips demanded per capita by mode: 0.85 road and 0.52 rail at the baseline,
+0.41 and 0.88 with the transit package, 1.42 and 0.09 under disruption, 0.87 and 0.52 under
+demand management. Direction 2→1 mirrors 1→2 with the evening peak. In the two-class model
+(§2.11) the split between (b) and (c) is no longer imposed through $`\rho`$ but produced by
+the logit of each class.
  
 ## 8. Post-processing and econometrics
  
@@ -429,4 +526,19 @@ elasticities, welfare features and the conservation check:
   and minimum state value, all written to `model_report.txt`.
 **Validation.** `test/reference_metrics_scipy.csv` was produced by an independent SciPy
 implementation of the same equations at the same tolerances; its columns match
-`results/scenario_comparison.csv` and the two agree to about five significant digits.
+`results/scenario_comparison.csv` and the two agree to about five significant digits;
+`test/reference_class_metrics_scipy.csv` plays the same role for `results/class_metrics.csv`.
+ 
+## 9. References
+ 
+* Anderies, J. M. (2015). Understanding the dynamics of sustainable social-ecological systems:
+  human behavior, institutions, and regulatory feedback networks. *Bulletin of Mathematical
+  Biology*, 77, 259–280.
+* Ghude, S. D., Chate, D. M., Jena, C., Beig, G., Kumar, R., Barth, M. C., Pfister, G. G.,
+  Fadnavis, S., & Pithani, P. (2016). Premature mortality in India due to PM2.5 and ozone
+  exposure. *Geophysical Research Letters*, 43, 4650–4658.
+* Underwood, R. T. (1961). Speed, volume and density relationships. *Quality and Theory of
+  Traffic Flow*, Yale Bureau of Highway Traffic, 141–188.
+* Rackauckas, C., & Nie, Q. (2017). DifferentialEquations.jl – a performant and feature-rich
+  ecosystem for solving differential equations in Julia. *Journal of Open Research Software*,
+  5(1), 15.
