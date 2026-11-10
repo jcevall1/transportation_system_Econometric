@@ -208,7 +208,7 @@ function plot_welfare(results, scen; outdir, alpha = 0.5)
     p1 = contour(xg, yg, Z; levels = 10, color = :grays, colorbar = false, lw = 1,
                  title = "(a) Cobb–Douglas welfare U = x^α y^(1−α), α = $(alpha)",
                  xlabel = "mobility x [person-trips / capita / day]",
-                 ylabel = "clean air y [capita·day / kg CO₂]", PLT_KW..., legend = :topright)
+                 ylabel = "clean air y [capita·day / kg CO₂]", PLT_KW..., legend = :topleft)
     for sc in scen
         d = results[sc.name].diag
         scatter!(p1, [d.daily.trips], [1 / d.daily.epc]; label = sc.label,
