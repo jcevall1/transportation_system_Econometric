@@ -474,31 +474,11 @@ who commuted in and demand peaks at 2 900/h instead of 2 700/h), so ridership is
 capacity-constrained in both directions; the transit-oriented scenario keeps capacity above
 demand throughout the day in both directions; in the rail-disruption scenario demand has
 already been reallocated away from rail and stays well below the reduced capacity.
-
-
-![Figure 9](results/fig9_demand.png)
  
-**Figure 9 — Demand functions for private and public transportation.** (a) The per-capita
-trip-generation rates of §2.7 in direction 1→2: the road demand function
-$`\gamma^{\mathrm{road}}(u,v)`$ by scenario (peak 0.30 /h at the baseline, 0.46 under
-disruption, 0.19 with the transit package, 0.23 but wider under demand management) and
-the rail demand function $`\gamma^{\mathrm{train}}(u,v)`$ (black, peak 0.36 /h, common to
-all scenarios). (b) The private demand these functions generate, people departing by car
-per hour, $`\vartheta_{12} D_{12} M`$: about 4 300 /h at the baseline peak, 6 300 under
-disruption, 2 100 with the transit package, 3 200 under demand management. (c) The public
-demand, people joining the station queue per hour, $`\mathrm{Dem}_{12} M`$: 2 700 /h at the
-baseline, 4 700 with the transit package, 460 under disruption. The realised flows in (b, c)
-peak around 07:00 although the functions in (a) peak at 08:00, because demand is the rate
-times the people still in the residential patch, which is drained as the morning goes on.
-(d) Daily person-trips demanded per capita by mode: 0.85 road and 0.52 rail at the baseline,
-0.41 and 0.88 with the transit package, 1.42 and 0.09 under disruption, 0.87 and 0.52 under
-demand management. Direction 2→1 mirrors 1→2 with the evening peak. In the two-class model
-(§2.11) the split between (b) and (c) is no longer imposed through $`\rho`$ but produced by
-the logit of each class.
  
 ![Figure 10](results/fig_transit_rail_12.png)
  
-**Figure 10 — Inconvenience metric, transit-oriented scenario, direction 1→2.** Panel (b)
+**Figure 4.1 — Inconvenience metric, transit-oriented scenario, direction 1→2.** Panel (b)
 of Figure 4 resolved into one direction and annotated with the functional of §2.2. The
 shaded band is the integration domain $`\{\mathrm{Dem} > \mathrm{B}\}`$; its area is
 $`I_{12} = 32\,640`$ person-trips deferred per day. Dotted rules mark the crossings
@@ -512,7 +492,7 @@ through the whole morning.
  
 ![Figure 11](results/fig_transit_rail_21.png)
  
-**Figure 11 — Inconvenience metric, transit-oriented scenario, direction 2→1.** The evening
+**Figure 4.2 — Inconvenience metric, transit-oriented scenario, direction 2→1.** The evening
 mirror image: $`I_{21} = 28\,147`$ trips/day over a window [07:49, 16:37] of 8 h 48 m, with
 a peak shortfall of 11 575 people/h at 14:39 and centroid $`\bar t = 14{:}30`$. The boarding
 curve rises above demand before 05:30 because the queue left over from the previous evening
@@ -531,7 +511,7 @@ while the schedule $`n_k(u,v)`$ ramps on the same hours but reaches travellers o
 the queue, so seats arrive after the travellers do. A peak-time number alone would hide
 this; the centroid $`\bar t`$ makes it explicit.
 
-
+ ** Econometrics**
  
 ![Figure 5](results/fig5_welfare_elasticity.png)
  
