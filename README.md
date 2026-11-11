@@ -1,7 +1,5 @@
 # A Coupled Dynamic Traffic–Air-Pollution Model with Private and Public Transportation
 
-**A coupled dynamic traffic–air-pollution model with private and public transportation**
-
 Julia implementation (DifferentialEquations.jl) of a two-patch, two-mode transportation
 model: vehicles move between patches through congested corridors, people choose between
 road, rail and staying, demand follows a 24-h clock, and CO₂ emissions are computed as a
@@ -69,6 +67,70 @@ stay, with shares $`\rho^{\mathrm{train}} + \rho^{\mathrm{road}} + \rho^{\mathrm
 * **Rail emissions** depend on the traction energy source:
   $`E^{\mathrm{rail}}_{ij}(t) = L^{\mathrm{rail}}_{ij}\, n_{ij}(t)\, \epsilon^{\mathrm{train}}_{ij}`$.
 
+
+## Inconvenience metric (unmet rail demand)
+ 
+`src/inconvenience.jl` adds a service-quality observable to the two-patch model.
+Like the emission observables it is a **post-processing map on the state**: it
+changes no dynamics and introduces no new parameters.
+ 
+### Definition
+ 
+For direction `k` (1: patch 1→2, 2: patch 2→1), over one post-transient day `T`,
+ 
+```
+I_k  =  ∫_T [ Dem_k(t) − B_k(t) ]_+ dt        [person-trips / day]
+```
+ 
+with `Dem_k = γtrain_k(u,v) ρtrain_k X_k` the rail demand and
+`B_k = min(κ Q_k, n_k(u,v) K*_k / M)` the realised boarding, both as defined in
+`fluxes` (`src/model.jl`).
+ 
+Since `dQ_k/dt = Dem_k − B_k`, the integral is exactly the **total rise of the
+station queue** over the day: the cumulative number of travellers who wanted a
+train and did not get one at the moment they wanted it.
+ 
+> **`I` measures deferral, not loss.** The queue drains later in the day, so in
+> every scenario the realised daily service ratio `∫B / ∫Dem` is at or very near
+> 100 %: nobody is permanently denied a trip, they are displaced in time. For
+> that reason each panel also reports the time-denominated companion
+> `∫Q dt` (person-hours queued) and the Little's-law mean wait
+> `W̄q = ∫Q dt / ∫B dt`. If a *loss* metric is wanted instead, the model needs
+> an abandonment term in `dQ/dt`; as it stands, `I` should be read as
+> "person-trips displaced in time".
+ 
+### Support of the shortfall
+ 
+`shortfall(h, dem, brd)` decomposes `g(t) = Dem(t) − B(t)` into its maximal
+positive components and returns, per window:
+ 
+| field  | meaning                                                      |
+|:-------|:-------------------------------------------------------------|
+| `t0`   | opening crossing, `g(t0⁻) ≤ 0 < g(t0⁺)`                      |
+| `t1`   | closing crossing, `g(t1⁻) > 0 ≥ g(t1⁺)`                      |
+| `dur`  | `t1 − t0`, duration of unmet demand [h]                      |
+| `area` | `∫_{t0}^{t1} g dt`, trips deferred inside this window         |
+| `tpk`  | `argmax g`, the instant of worst service                      |
+| `dpk`  | `max g`, the worst instantaneous shortfall [people/h]         |
+| `tbar` | `∫ t g dt / ∫ g dt`, the centroid of the shortfall            |
+| `wrap` | `true` if the window crosses midnight (see below)            |
+ 
+Crossings are located by linear interpolation between the two bracketing
+samples, which is second-order accurate on a uniform grid. Areas are
+trapezoidal on the augmented node set `[t0, h_i … h_j, t1]` with the endpoint
+values pinned to zero, so the triangular end caps are integrated exactly rather
+than truncated at the nearest sample.
+ 
+Report `tbar` rather than `tpk` when comparing scenarios: `tpk` jitters with the
+shape of the peak, whereas the centroid moves smoothly under parameter change.
+ 
+**Midnight wrap.** The analysis day is one period of a 24-h limit cycle, so a
+component touching both ends of the grid is a single window crossing midnight,
+not two. Such a pair is merged, its area and first moment summed, and `t0`
+reported on the previous day (plotted at `t0 mod 24`). Without the merge the
+1→2 window would be split into `[00:00, 07:28]` and `[22:45, 24:00]`,
+under-reporting its duration by 1 h 15 m and misplacing the centroid.
+ 
   ### 2.1 Mode choice as a random-utility logit
  
 The fixed mode shares $`\rho`$ of §2.9 are replaced, in `src/choice.jl`, by an
@@ -295,11 +357,24 @@ routine takes `(results, scen; outdir)` explicitly.
  
 ```bash
 julia scripts/scenarios.jl
+include("src/inconvenience.jl")        # after model.jl / utils.jl / plots.jl
+ 
+results = main()
+plot_inconvenience(results, SCENARIOS; name = "transit", outdir = OUTDIR)
 ```
  
 The first run installs `DifferentialEquations`, `Plots` and `DelimitedFiles` if they are
 missing (opt out with `TWOPATCH_NO_INSTALL=1`), solves the four scenarios and writes to
 `results/`:
+`name` accepts any scenario key (`"baseline"`, `"transit"`, `"disruption"`,
+`"demandmgmt"`). Two figures are written to `results/`:
+ 
+* `fig_<name>_rail_12.{png,pdf}` — rail 1 → 2 (morning peak)
+* `fig_<name>_rail_21.{png,pdf}` — rail 2 → 1 (evening peak)
+and a summary table is printed to stdout. The return value
+`(; p12, p21, R12, R21, S)` carries the `shortfall` results, so the numbers go
+straight into a manuscript table (`R12.area`, `R12.win[1].t0`, …).
+ 
  
 | artifact | content |
 |---|---|
