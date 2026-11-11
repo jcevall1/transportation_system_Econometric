@@ -1,6 +1,6 @@
 ==============================================================================
 Two-patch dynamic traffic / air-pollution model with road and rail
-generated 2026-11-10 10:23:03  |  Julia 1.12.3
+generated 2026-11-11 15:54:29  |  Julia 1.12.3
 ==============================================================================
 
 MODEL PROPERTIES
@@ -147,5 +147,5 @@ CROSS-SCENARIO COMPARISON
     R2 = 0.9213, n = 4, cond(X) = 16.13  (one residual degree of freedom: indicative only)
 
 FILES: fig1_occupancy, fig2_speed_emissions, fig3_rail_performance, fig4_forcing_conservation,
-       fig5_welfare_elasticity (.png/.pdf); scenario_comparison.csv, timeseries_stats.csv,
+       fig5_welfare_elasticity_singleclass (.png/.pdf); scenario_comparison.csv, timeseries_stats.csv,
        elasticities.csv, timeseries_<scenario>.csv
