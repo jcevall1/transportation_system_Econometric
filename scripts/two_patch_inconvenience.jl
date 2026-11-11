@@ -779,7 +779,7 @@ free-flow, `∫θνC dt − (trips)·L/V^f`.
 
 **Emissions** `erate` [kg/h], `co2rd`, `co2rl`, `co2` [kg/day].
 
-**Welfare** `cost` [$ /day] = `Σ_c VOT_c·(rail wait + road delay share)`;
+**Welfare** `cost` [dolar/day] = `Σ_c VOT_c·(rail wait + road delay share)`;
 `uf` the Cobb–Douglas feature set per stratum.
 
 **Audit** `dpop`, `dveh`: drift of the two invariants (should be `O(1e-15)`).

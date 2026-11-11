@@ -35,6 +35,38 @@
 const COL_LIGHT = "#74c476"      # lighter tone for the 2→1 direction
 
 # -----------------------------------------------------------------------------
+# 0. Clock-time formatting
+# -----------------------------------------------------------------------------
+"""
+    hhmm(t) -> String
+
+Clock time of `t` hours as `"HH:MM"`, rounded to the nearest minute and wrapped
+into `[0, 24)`.
+
+Decimal hours are unreadable as times — 22.76 h is 22:46, not "22 h 76" — and
+the wrap matters because a window opening before midnight is carried on the
+previous day with `t0 < 0` (see `shortfall`).  `mod` handles the negative case,
+and the 23:59:30–24:00 band, which rounds to 1440 min, folds back to `00:00`.
+"""
+function hhmm(t)
+    m = round(Int, mod(t, T_DAY) * 60)      # minutes since midnight
+    m == 1440 && (m = 0)                     # 23:59:30+ rounds up to midnight
+    return @sprintf("%02d:%02d", div(m, 60), mod(m, 60))
+end
+
+"""
+    hmdur(d) -> String
+
+Duration of `d` hours as `"Xh YYm"`, rounded to the nearest minute.  Used for
+window widths `t1 − t0` and for mean waits, which are durations rather than
+clock times and so must not be wrapped into the day.
+"""
+function hmdur(d)
+    m = round(Int, d * 60)
+    return @sprintf("%dh %02dm", div(m, 60), mod(m, 60))
+end
+
+# -----------------------------------------------------------------------------
 # 1. The functional and its support
 # -----------------------------------------------------------------------------
 """
@@ -172,9 +204,13 @@ Construction notes:
   thickness wherever boarding meets demand, so no masking or `NaN`-splicing is
   needed and the shaded area is by construction exactly the integration domain;
 * each window contributes dotted rules at its crossings `t0`, `t1` (drawn at
-  `t0 mod 24` when the window wraps midnight), an outlined marker on the demand
-  curve at the worst instant `tpk`, and a dash-dot rule at the centroid `tbar`,
-  all labelled with rotated text so they clear the legend;
+  `t0 mod 24` when the window wraps midnight) and a dash-dot rule at the
+  centroid `tbar`, labelled in clock time with rotated text so they clear the
+  legend;
+* the worst instant `tpk` is marked by a capped vertical segment spanning
+  `brd(tpk)` to `dem(tpk)`, whose length is the peak shortfall `dpk`.  A marker
+  placed on the demand curve would be wrong: `argmax(dem − brd)` precedes
+  `argmax(dem)`, because the gap is widest while boarding is still ramping;
 * the annotation box carries `I`, the window, the peak shortfall, the centroid
   and the queue-time companion `∫Q dt` with the Little's-law mean wait.
 """
@@ -204,13 +240,31 @@ function inc_panel(S, k::Int, sc)
         t0d = mod(w.t0, T_DAY);  tbd = mod(w.tbar, T_DAY);  tpd = mod(w.tpk, T_DAY)
         vline!(q, [t0d, w.t1]; color = :gray25, lw = 1.1, ls = :dot,   label = "")
         vline!(q, [tbd];       color = col,     lw = 1.4, ls = :dashdot, label = "")
+
+        # --- the worst instant: mark the GAP, not a point on the demand curve.
+        # `tpk` is the argmax of g = dem − brd, which is NOT the argmax of dem:
+        # the shortfall peaks while boarding is still ramping, earlier than the
+        # demand maximum.  Drawing the vertical segment from brd(tpk) to
+        # dem(tpk) puts the indicator where the quantity lives and makes its
+        # length on the y axis equal to the reported peak shortfall `dpk`.
         kk = argmin(abs.(h .- tpd))
-        scatter!(q, [tpd], [dem[kk]]; m = :circle, ms = 5, color = col,
-                 markerstrokecolor = :black, markerstrokewidth = 1, label = "")
-        for (xv, lb, cc) in ((t0d, @sprintf("t₀ = %.2f", t0d), :gray25),
-                             (w.t1, @sprintf("t₁ = %.2f", w.t1), :gray25),
-                             (tbd,  @sprintf("t̄ = %.2f", tbd),  col))
-            annotate!(q, xv + 0.25, 0.58 * ym, text(lb, 7, cc, :left, rotation = 90))
+        plot!(q, [tpd, tpd], [brd[kk], dem[kk]]; color = :black, lw = 1.8, label = "")
+        scatter!(q, [tpd, tpd], [brd[kk], dem[kk]]; m = :hline, ms = 6,
+                 color = :black, markerstrokewidth = 1.4, label = "")
+        # label at the top of the segment, thrown toward the emptier half of the
+        # panel so it clears both the legend (upper right) and the summary box
+        hal, dx = tpd ≤ 12.0 ? (:left, 0.25) : (:right, -0.25)
+        annotate!(q, tpd + dx, dem[kk],
+                  text(@sprintf("max %.0f people/h  @ %s", w.dpk, hhmm(w.tpk)),
+                       7, :black, hal))
+
+        # --- the support, labelled in clock time alongside each rule ---------
+        for (xv, lb, cc) in ((t0d, "t₀ = " * hhmm(w.t0),   :gray25),
+                             (w.t1, "t₁ = " * hhmm(w.t1),   :gray25),
+                             (tbd,  "t̄ = "  * hhmm(w.tbar), col))
+            # anchored at the baseline and growing upward: the band interior is
+            # shaded, so text placed mid-height would sit on top of the fill
+            annotate!(q, xv + 0.22, 0.02 * ym, text(lb, 7, cc, :left, rotation = 90))
         end
     end
 
@@ -219,12 +273,12 @@ function inc_panel(S, k::Int, sc)
         w   = R.win[argmax([ww.area for ww in R.win])]
         Wq  = trapz(h, S.Q[:, k])                       # person-hours queued / day
         mwq = 60 * Wq / max(trapz(h, brd), 1e-12)       # Little's law mean wait [min]
-        txt = @sprintf("I = ∫[Dem − B]₊ dt = %.0f trips/day\n[t₀, t₁] = [%.2f, %.2f] h  (Δ = %.2f h)\npeak shortfall %.0f people/h at t = %.2f h\ncentroid t̄ = %.2f h\n∫Q dt = %.0f person-h   (mean wait %.1f min)",
-                       R.area, mod(w.t0, T_DAY), w.t1, w.dur,
-                       w.dpk, mod(w.tpk, T_DAY), mod(w.tbar, T_DAY), Wq, mwq)
+        txt = @sprintf("I = ∫[Dem − B]₊ dt = %.0f trips/day\n[t₀, t₁] = [%s, %s]   (Δ = %s)\npeak shortfall %.0f people/h at %s\ncentroid t̄ = %s\n∫Q dt = %.0f person-h   (mean wait %s)",
+                       R.area, hhmm(w.t0), hhmm(w.t1), hmdur(w.dur),
+                       w.dpk, hhmm(w.tpk), hhmm(w.tbar), Wq, hmdur(mwq / 60))
         # keep the box clear of the peak: right of it in the morning direction,
         # left of it in the evening direction
-        xa, ya, ha = k == 1 ? (23.5, 0.45 * ym, :right) : (0.5, 0.93 * ym, :left)
+        xa, ya, ha = k == 1 ? (23.5, 0.45 * ym, :right) : (0.5, 0.78 * ym, :left)
         annotate!(q, xa, ya, text(txt, 7, :gray20, ha))
     end
     return q, R
@@ -243,7 +297,8 @@ split into its two directions and annotated with the metric):
 
 Returns `(; p12, p21, R12, R21, S)` with the `shortfall` results, so the
 numbers go straight into a table: `R12.area`, `R12.win[1].t0`, and so on.
-A summary table is printed to stdout.
+A summary table is printed to stdout, with every instant as `HH:MM` and every
+duration as `Xh YYm`, both rounded to the nearest minute.
 """
 function plot_inconvenience(results, scen; name = "transit", outdir = OUTDIR,
                             dt = 0.005, alg = Tsit5())
@@ -260,20 +315,20 @@ function plot_inconvenience(results, scen; name = "transit", outdir = OUTDIR,
     end
 
     # --- console table ---------------------------------------------------------
-    @printf("\n  %-6s %12s %8s %8s %8s %8s %12s %10s %10s\n",
-            "dir", "I[trips]", "t0[h]", "t1[h]", "dur[h]", "tbar[h]",
-            "peak[ppl/h]", "served[%]", "wait[min]")
+    @printf("\n  %-6s %12s %8s %8s %9s %8s %8s %12s %10s %10s\n",
+            "dir", "I[trips]", "t0", "t1", "dur", "tpk", "tbar",
+            "peak[ppl/h]", "served[%]", "mean wait")
     for (tag, R, k) in (("1→2", R12, 1), ("2→1", R21, 2))
         sb = trapz(S.hod, S.B[:, k]);  sd = trapz(S.hod, S.Dem[:, k])
-        wq = 60 * trapz(S.hod, S.Q[:, k]) / max(sb, 1e-12)
+        wq = trapz(S.hod, S.Q[:, k]) / max(sb, 1e-12)        # mean wait [h]
         if isempty(R.win)
-            @printf("  %-6s %12.0f %8s %8s %8s %8s %12s %10.1f %10.1f\n",
-                    tag, 0.0, "–", "–", "–", "–", "–", 100 * sb / sd, wq)
+            @printf("  %-6s %12.0f %8s %8s %9s %8s %8s %12s %10.1f %10s\n",
+                    tag, 0.0, "–", "–", "–", "–", "–", "–", 100 * sb / sd, hmdur(wq))
         else
             w = R.win[argmax([ww.area for ww in R.win])]
-            @printf("  %-6s %12.0f %8.2f %8.2f %8.2f %8.2f %12.0f %10.1f %10.1f\n",
-                    tag, R.area, mod(w.t0, T_DAY), w.t1, w.dur, mod(w.tbar, T_DAY),
-                    w.dpk, 100 * sb / sd, wq)
+            @printf("  %-6s %12.0f %8s %8s %9s %8s %8s %12.0f %10.1f %10s\n",
+                    tag, R.area, hhmm(w.t0), hhmm(w.t1), hmdur(w.dur),
+                    hhmm(w.tpk), hhmm(w.tbar), w.dpk, 100 * sb / sd, hmdur(wq))
         end
     end
     println()
