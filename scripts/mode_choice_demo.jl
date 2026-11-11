@@ -2,7 +2,8 @@
 # =============================================================================
 #  mode_choice_demo.jl — demonstration of the mode-choice utility / cost model
 #  ---------------------------------------------------------------------------
-#  Builds Figure 6 (2 × 2) and three CSV tables from src/choice.jl:
+#  Builds a standalone mode-choice diagnostic (2 × 2) and three CSV tables
+#  from src/choice.jl; the coupled-system Figure 6 is built by scenarios_classes.jl.
 #    (a) generalised cost C + v T of car and transit by income class vs. car time
 #    (b) car share by class, aggregate and mixed-logit vs. car time
 #    (c) instantaneous equilibrium car share vs. demand with congestion feedback
@@ -25,7 +26,8 @@ const CLS_COLOR = Dict("H" => "#1f77b4", "L" => "#d62728")   # class palette; ag
     demo_choice(; classes = default_classes(), econ = default_econ(), outdir = OUTDIR,
                   D = 6_000.0, park2 = 10.0) -> NamedTuple
 
-Run the mode-choice demonstration: Figure 6, `mode_choice_classes.csv`
+Run the standalone mode-choice demonstration: `fig6_mode_choice_demo`,
+`mode_choice_classes.csv`
 (class parameters, values of time, free-flow shares and logit elasticities),
 `mode_choice_equilibrium.csv` (fixed point vs. demand) and
 `mode_choice_rum.csv` (Monte-Carlo Gumbel check). `D` is the demand used for
@@ -103,7 +105,7 @@ function demo_choice(; classes = default_classes(), econ = default_econ(), outdi
     end
 
     plt = compose(p1, p2, p3, p4)
-    savefig2(plt, "fig6_mode_choice", outdir)
+    savefig2(plt, "fig6_mode_choice_demo", outdir)
 
     # ---- tables -------------------------------------------------------------
     hdr = ["class", "weight", "alpha_car", "alpha_transit", "betaC_per_usd", "betaT_per_h", "VOT_usd_h",
@@ -133,7 +135,7 @@ function demo_choice(; classes = default_classes(), econ = default_econ(), outdi
         writedlm(io, permutedims(["dV", "montecarlo_share", "logistic"]), ',')
         writedlm(io, hcat(ΔVs, rum, blogit.(ΔVs)), ',')
     end
-    @info @sprintf("Figure 6 and tables written to %s; max |MC − logistic| = %.4f", outdir,
+    @info @sprintf("Mode-choice diagnostic and tables written to %s; max |MC − logistic| = %.4f", outdir,
                    maximum(abs.(rum .- blogit.(ΔVs))))
     return (; C, Ttr, Tfree, eq, eq2, classes, econ)
 end

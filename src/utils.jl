@@ -412,7 +412,7 @@ function write_report(results, scen; outdir, base = base_params())
         @printf(io, "    R2 = %.4f, n = %d, cond(X) = %.2f  (one residual degree of freedom: indicative only)\n",
                 ce.r2, ce.n, ce.cond)
         println(io, "\nFILES: fig1_occupancy, fig2_speed_emissions, fig3_rail_performance, fig4_forcing_conservation,")
-        println(io, "       fig5_welfare_elasticity (.png/.pdf); scenario_comparison.csv, timeseries_stats.csv,")
+        println(io, "       fig5_welfare_elasticity_singleclass (.png/.pdf); scenario_comparison.csv, timeseries_stats.csv,")
         println(io, "       elasticities.csv, timeseries_<scenario>.csv")
     end
     return nothing

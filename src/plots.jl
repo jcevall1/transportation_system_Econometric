@@ -236,7 +236,7 @@ function plot_welfare(results, scen; outdir, alpha = 0.5)
     plot!(p4, cc, exp(pe.b[1]) .* cc .^ pe.b[2]; color = :black, lw = 2, ls = :dash,
           label = @sprintf("pooled fit: elasticity = %.3f (R² = %.3f)", pe.b[2], pe.r2))
     plt = compose(p1, p2, p3, p4)
-    savefig2(plt, "fig5_welfare_elasticity", outdir)
+    savefig2(plt, "fig5_welfare_elasticity_singleclass", outdir)
     return plt
 end
 
