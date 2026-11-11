@@ -1,7 +1,5 @@
 # A Coupled Dynamic Traffic–Air-Pollution Model with Private and Public Transportation
 
-**A coupled dynamic traffic–air-pollution model with private and public transportation**
-
 Julia implementation (DifferentialEquations.jl) of a two-patch, two-mode transportation
 model: vehicles move between patches through congested corridors, people choose between
 road, rail and staying, demand follows a 24-h clock, and CO₂ emissions are computed as a
@@ -69,6 +67,71 @@ stay, with shares $`\rho^{\mathrm{train}} + \rho^{\mathrm{road}} + \rho^{\mathrm
 * **Rail emissions** depend on the traction energy source:
   $`E^{\mathrm{rail}}_{ij}(t) = L^{\mathrm{rail}}_{ij}\, n_{ij}(t)\, \epsilon^{\mathrm{train}}_{ij}`$.
 
+
+### 2.1 Inconvenience metric (unmet rail demand)
+ 
+`src/inconvenience.jl` adds a service-quality observable built from the demand and
+boarding fluxes above. Like the emission observables of §2.8–2.9 it is a
+**post-processing map on the state**: it changes no dynamics and introduces no new
+parameters. For direction $`k`$ (1: patch 1→2, 2: patch 2→1), over one post-transient
+day $`T`$,
+ 
+$$
+I_k \;=\; \int_T \bigl[\,\mathrm{Dem}_k(t) - \mathrm{B}_k(t)\,\bigr]_{+}\,dt
+\qquad [\text{person-trips/day}].
+$$
+ 
+Since $`\dot Q_k = \mathrm{Dem}_k - \mathrm{B}_k`$, the integral is exactly the **total
+rise of the station queue** over the day: the cumulative number of travellers who wanted
+a train and did not get one at the moment they wanted it.
+ 
+> $`I`$ **measures deferral, not loss.** The queue drains later in the day, so in every
+> scenario the realised daily service ratio $`\int \mathrm{B}\,dt / \int \mathrm{Dem}\,dt`$
+> is at or very near 100 %: nobody is permanently denied a trip, they are displaced in
+> time. Each panel therefore also reports the time-denominated companion
+> $`\int Q\,dt`$ (person-hours queued) and the Little's-law mean wait
+> $`\overline{W}_q = \int Q\,dt / \int \mathrm{B}\,dt`$. A *loss* metric would require an
+> abandonment term in $`\dot Q`$; as the model stands, $`I`$ is to be read as
+> "person-trips displaced in time".
+ 
+**Support of the shortfall.** `shortfall(h, dem, brd)` decomposes
+$`g(t) = \mathrm{Dem}(t) - \mathrm{B}(t)`$ into its maximal positive components and returns,
+per window:
+ 
+| field | meaning |
+|---|---|
+| `t0` | opening crossing, $`g(t_0^-) \le 0 < g(t_0^+)`$ |
+| `t1` | closing crossing, $`g(t_1^-) > 0 \ge g(t_1^+)`$ |
+| `dur` | $`t_1 - t_0`$, duration of unmet demand [h] |
+| `area` | $`\int_{t_0}^{t_1} g\,dt`$, trips deferred inside this window |
+| `tpk` | $`\arg\max g`$, the instant of worst service |
+| `dpk` | $`\max g`$, the worst instantaneous shortfall [people/h] |
+| `tbar` | $`\int t\,g\,dt / \int g\,dt`$, the centroid of the shortfall |
+| `wrap` | `true` if the window crosses midnight |
+ 
+Crossings are located by linear interpolation between the two bracketing samples, which is
+second-order accurate on a uniform grid. Areas are trapezoidal on the augmented node set
+$`[t_0, h_i \ldots h_j, t_1]`$ with the endpoint values pinned to zero, so the triangular
+end caps are integrated exactly rather than truncated at the nearest sample. Report
+$`\bar t`$ rather than $`t_{\mathrm{pk}}`$ when comparing scenarios: $`t_{\mathrm{pk}}`$
+jitters with the shape of the peak, whereas the centroid moves smoothly under parameter
+change.
+ 
+**Midnight wrap.** The analysis day is one period of a 24-h limit cycle, so a component
+touching both ends of the grid is a single window crossing midnight, not two. Such a pair
+is merged, its area and first moment summed, and $`t_0`$ reported on the previous day
+(plotted at $`t_0 \bmod 24`$). Without the merge the 1→2 window of the transit-oriented
+scenario would be split into [00:00, 07:28] and [22:45, 24:00], under-reporting its
+duration by 1 h 15 m and misplacing the centroid.
+ 
+**Implementation note.** `rail_series` re-integrates the parameter set with
+`saveat = 0.005` h (18 s) rather than reusing the stored solution. The production run uses
+`saveat = DT = 0.1` h, which is ample for the composite figures but coarse for locating a
+crossing time, and `solve_scenario` switches dense output off when `saveat` is supplied, so
+the stored solution cannot be interpolated reliably. Re-solving costs milliseconds at this
+dimension and puts the interpolation error on $`t_0, t_1`$ at $`O(dt^2) \approx 3\cdot10^{-5}`$ h.
+ 
+ 
   ### 2.1 Mode choice as a random-utility logit
  
 The fixed mode shares $`\rho`$ of §2.9 are replaced, in `src/choice.jl`, by an
@@ -295,11 +358,24 @@ routine takes `(results, scen; outdir)` explicitly.
  
 ```bash
 julia scripts/scenarios.jl
+include("src/inconvenience.jl")        # after model.jl / utils.jl / plots.jl
+ 
+results = main()
+plot_inconvenience(results, SCENARIOS; name = "transit", outdir = OUTDIR)
 ```
  
 The first run installs `DifferentialEquations`, `Plots` and `DelimitedFiles` if they are
 missing (opt out with `TWOPATCH_NO_INSTALL=1`), solves the four scenarios and writes to
 `results/`:
+`name` accepts any scenario key (`"baseline"`, `"transit"`, `"disruption"`,
+`"demandmgmt"`). Two figures are written to `results/`:
+ 
+* `fig_<name>_rail_12.{png,pdf}` — rail 1 → 2 (morning peak)
+* `fig_<name>_rail_21.{png,pdf}` — rail 2 → 1 (evening peak)
+and a summary table is printed to stdout. The return value
+`(; p12, p21, R12, R21, S)` carries the `shortfall` results, so the numbers go
+straight into a manuscript table (`R12.area`, `R12.win[1].t0`, …).
+ 
  
 | artifact | content |
 |---|---|
@@ -361,6 +437,8 @@ population shares $`\rho`$ per scenario, stacked as rail, road and neither. The 
 conservation check — drift of the population and fleet invariants of order
 $`10^{-15}`$–$`10^{-13}`$ over the whole run — is reported in `model_report.txt` and in the
 `drift_people`, `drift_vehicles` columns of `scenario_comparison.csv`.
+
+
  
 ![Figure 2](results/fig2_occupancy.png)
  
@@ -396,6 +474,64 @@ who commuted in and demand peaks at 2 900/h instead of 2 700/h), so ridership is
 capacity-constrained in both directions; the transit-oriented scenario keeps capacity above
 demand throughout the day in both directions; in the rail-disruption scenario demand has
 already been reallocated away from rail and stays well below the reduced capacity.
+
+
+![Figure 9](results/fig9_demand.png)
+ 
+**Figure 9 — Demand functions for private and public transportation.** (a) The per-capita
+trip-generation rates of §2.7 in direction 1→2: the road demand function
+$`\gamma^{\mathrm{road}}(u,v)`$ by scenario (peak 0.30 /h at the baseline, 0.46 under
+disruption, 0.19 with the transit package, 0.23 but wider under demand management) and
+the rail demand function $`\gamma^{\mathrm{train}}(u,v)`$ (black, peak 0.36 /h, common to
+all scenarios). (b) The private demand these functions generate, people departing by car
+per hour, $`\vartheta_{12} D_{12} M`$: about 4 300 /h at the baseline peak, 6 300 under
+disruption, 2 100 with the transit package, 3 200 under demand management. (c) The public
+demand, people joining the station queue per hour, $`\mathrm{Dem}_{12} M`$: 2 700 /h at the
+baseline, 4 700 with the transit package, 460 under disruption. The realised flows in (b, c)
+peak around 07:00 although the functions in (a) peak at 08:00, because demand is the rate
+times the people still in the residential patch, which is drained as the morning goes on.
+(d) Daily person-trips demanded per capita by mode: 0.85 road and 0.52 rail at the baseline,
+0.41 and 0.88 with the transit package, 1.42 and 0.09 under disruption, 0.87 and 0.52 under
+demand management. Direction 2→1 mirrors 1→2 with the evening peak. In the two-class model
+(§2.11) the split between (b) and (c) is no longer imposed through $`\rho`$ but produced by
+the logit of each class.
+ 
+![Figure 10](results/fig_transit_rail_12.png)
+ 
+**Figure 10 — Inconvenience metric, transit-oriented scenario, direction 1→2.** Panel (b)
+of Figure 4 resolved into one direction and annotated with the functional of §2.2. The
+shaded band is the integration domain $`\{\mathrm{Dem} > \mathrm{B}\}`$; its area is
+$`I_{12} = 32\,640`$ person-trips deferred per day. Dotted rules mark the crossings
+$`t_0 = 22{:}45`$ (on the previous day — the window wraps midnight) and $`t_1 = 07{:}28`$,
+giving a window 8 h 42 m wide; the dash-dot rule marks the centroid $`\bar t = 05{:}26`$.
+The capped vertical segment is the worst instant: it spans $`\mathrm{B}(t_{\mathrm{pk}})`$
+to $`\mathrm{Dem}(t_{\mathrm{pk}})`$, so its length *is* the peak shortfall of 13 650
+people/h at 05:38. Boarding tracks the seat-capacity curve (dashed) from about 05:30 to
+20:00, which is what caps it: ridership is capacity-constrained, not demand-constrained,
+through the whole morning.
+ 
+![Figure 11](results/fig_transit_rail_21.png)
+ 
+**Figure 11 — Inconvenience metric, transit-oriented scenario, direction 2→1.** The evening
+mirror image: $`I_{21} = 28\,147`$ trips/day over a window [07:49, 16:37] of 8 h 48 m, with
+a peak shortfall of 11 575 people/h at 14:39 and centroid $`\bar t = 14{:}30`$. The boarding
+curve rises above demand before 05:30 because the queue left over from the previous evening
+is still draining, which is why the realised daily service ratio stays at 99.7 % even though
+the morning shortfall is large.
+ 
+| direction | $`I`$ (trips/day) | $`t_0`$ | $`t_1`$ | duration | $`t_{\mathrm{pk}}`$ | $`\bar t`$ | $`d_{\mathrm{pk}}`$ (people/h) | $`\int\! \mathrm{B}/\!\int\!\mathrm{Dem}`$ | $`\overline{W}_q`$ |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 → 2 | 32 640 | 22:45 | 07:28 | 8 h 42 m | 05:38 | 05:26 | 13 650 | 100.0 % | 4 h 38 m |
+| 2 → 1 | 28 147 | 07:49 | 16:37 | 8 h 48 m | 14:39 | 14:30 | 11 575 | 99.7 % | 4 h 27 m |
+ 
+The shortfall crests **before** demand does in both directions (05:38 against a demand peak
+near 05:45; 14:39 against 14:50). This is the quantitative statement of the schedule-lag
+problem: rail demand peaks at the commute hours with sharpness $`m_{\mathrm{train}} = 8`$,
+while the schedule $`n_k(u,v)`$ ramps on the same hours but reaches travellers only through
+the queue, so seats arrive after the travellers do. A peak-time number alone would hide
+this; the centroid $`\bar t`$ makes it explicit.
+
+
  
 ![Figure 5](results/fig5_welfare_elasticity.png)
  
