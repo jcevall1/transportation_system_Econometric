@@ -8,14 +8,23 @@
 #
 #  Metric
 #  ------
-#      I_k = ∫_T [ Dem_k(t) − B_k(t) ]_+ dt            [person-trips / day]
+#      I_k = ∫_T [ Dem_k(t) − K_k(t) ]_+ dt            [person-trips / day]
 #
-#  Since dQ_k/dt = Dem_k − B_k, the integral is exactly the total RISE of the
-#  station queue over the day: the cumulative travellers who wanted a train and
-#  did not get one at the moment they wanted it.  Because the model's queue
-#  drains later in the day, I measures DEFERRAL, not loss — the companion
-#  statistic ∫ Q dt (person-hours queued, Little's-law mean wait) is reported
-#  alongside on every panel for exactly that reason.
+#  where K_k(t) = n_k(t) K*_k / M is the SCHEDULED SEAT CAPACITY.  The metric is
+#  therefore a property of the timetable against the demand it faces: the trips
+#  demanded in excess of the seats the schedule offers at the moment they are
+#  demanded.  It does not involve the platform process κ, the queue, or any
+#  state variable other than X through Dem, so it is a supply-planning quantity
+#  rather than a realised-service one.
+#
+#  Note that ∫[Dem − K]_+ dt ≠ ∫Dem dt − ∫K dt: the positive part discards the
+#  off-peak hours in which seats go unused, which is exactly the point — seats
+#  offered at 11:00 cannot carry a traveller who wants to leave at 05:38.  A
+#  corridor can run a daily seat surplus and still show a large I.
+#
+#  The realised boarding B_k = min(κQ_k, K_k) is still drawn on every panel for
+#  context, and the queue-time statistics remain available from `diagnostics`,
+#  but the shaded area is demand against capacity.
 #
 #  Dependencies : model.jl (`fluxes`, `solve_scenario`, state indices, T_DAY),
 #                 utils.jl (`trapz`), plots.jl (`panel`, `savefig2`, `PLT_KW`)
@@ -70,11 +79,13 @@ end
 # 1. The functional and its support
 # -----------------------------------------------------------------------------
 """
-    shortfall(h, dem, brd; tol = 1e-12) -> NamedTuple
+    shortfall(h, dem, ref; tol = 1e-12) -> NamedTuple
 
-Decompose `g(t) = dem(t) − brd(t)` into its maximal positive components and
+Decompose `g(t) = dem(t) − ref(t)` into its maximal positive components and
 measure each one.  Returns `(; win, area, g)` where `area = Σ win.area` is the
-inconvenience functional `I` and `win` is a vector of NamedTuples:
+inconvenience functional `I` and `win` is a vector of NamedTuples.  `ref` is the
+scheduled seat capacity `K(t)` for the metric of this module; the routine itself
+is agnostic and will measure demand against any reference curve.
 
 | field  | meaning                                                      |
 |:-------|:-------------------------------------------------------------|
@@ -103,9 +114,9 @@ the merged window carries `wrap = true`.
 the shape of the peak, whereas the centroid moves smoothly under parameter
 change.
 """
-function shortfall(h::AbstractVector, dem::AbstractVector, brd::AbstractVector;
+function shortfall(h::AbstractVector, dem::AbstractVector, ref::AbstractVector;
                    tol = 1e-12)
-    g = dem .- brd
+    g = dem .- ref
     n = length(h)
     W = NamedTuple[]
     i = 1
@@ -195,45 +206,50 @@ end
 """
     inc_panel(S, k, sc) -> Plots.Plot
 
-One direction's demand / boarding pair with the inconvenience region shaded.
+One direction's demand curve against the scheduled seat capacity, with the
+region `{Dem > K}` shaded.
 
 Construction notes:
 
-* the band is drawn as `plot(hod, Dem; fillrange = min.(Dem, B))`.  Using the
-  **lower envelope** rather than `B` itself makes the band collapse to zero
-  thickness wherever boarding meets demand, so no masking or `NaN`-splicing is
+* the band is drawn as `plot(hod, Dem; fillrange = min.(Dem, K))`.  Using the
+  **lower envelope** rather than `K` itself makes the band collapse to zero
+  thickness wherever capacity meets demand, so no masking or `NaN`-splicing is
   needed and the shaded area is by construction exactly the integration domain;
+* realised boarding `B = min(κQ, K)` is drawn behind, in the direction's own
+  hue, for context: where it rides on `K` the service is capacity-bound, where
+  it falls below it the platform process is the binding constraint instead;
 * each window contributes dotted rules at its crossings `t0`, `t1` (drawn at
   `t0 mod 24` when the window wraps midnight) and a dash-dot rule at the
-  centroid `tbar`, labelled in clock time with rotated text so they clear the
-  legend;
+  centroid `tbar`, labelled in clock time with rotated text at the baseline,
+  where the background is clear;
 * the worst instant `tpk` is marked by a capped vertical segment spanning
-  `brd(tpk)` to `dem(tpk)`, whose length is the peak shortfall `dpk`.  A marker
-  placed on the demand curve would be wrong: `argmax(dem − brd)` precedes
-  `argmax(dem)`, because the gap is widest while boarding is still ramping;
-* the annotation box carries `I`, the window, the peak shortfall, the centroid
-  and the queue-time companion `∫Q dt` with the Little's-law mean wait.
+  `K(tpk)` to `Dem(tpk)`, whose length is the peak deficit `dpk`.  A marker
+  placed on the demand curve would be wrong: `argmax(Dem − K)` precedes
+  `argmax(Dem)`, because the gap is widest while the schedule is still ramping;
+* the annotation box carries `I`, the window, the peak deficit, the centroid
+  and the daily seat supply `∫K dt` against the daily demand `∫Dem dt` — the
+  surplus-yet-deficient comparison that motivates the metric.
 """
 function inc_panel(S, k::Int, sc)
-    dem = S.Dem[:, k];  brd = S.B[:, k];  cp = S.cap[:, k];  h = S.hod
-    lo  = min.(dem, brd)                                   # lower envelope
-    R   = shortfall(h, dem, brd)
+    dem = S.Dem[:, k];  cp = S.cap[:, k];  brd = S.B[:, k];  h = S.hod
+    lo  = min.(dem, cp)                                    # lower envelope
+    R   = shortfall(h, dem, cp)                            # demand vs CAPACITY
     ym  = 1.18 * maximum(dem)
     col = k == 1 ? sc.color : COL_LIGHT
     tag = k == 1 ? "1→2" : "2→1"
 
-    q = panel("$(sc.label): unmet rail demand, $tag";
+    q = panel("$(sc.label): rail demand above seat capacity, $tag";
               ylabel = "people / h", ylims = (0, ym), xticks = 0:2:24,
               legend = :topright)
 
-    # --- the metric: the region {Dem > B} -----------------------------------
+    # --- the metric: the region {Dem > K} -----------------------------------
     plot!(q, h, dem; fillrange = lo, fillalpha = 0.33, fillcolor = col,
           lw = 0, linealpha = 0,
-          label = @sprintf("unmet demand   I = %.0f trips/day", R.area))
-    # --- the two curves being compared --------------------------------------
+          label = @sprintf("demand above capacity   I = %.0f trips/day", R.area))
+    # --- the curves ----------------------------------------------------------
     plot!(q, h, dem; color = :gray35, lw = 2.0, label = "demand  $tag")
-    plot!(q, h, brd; color = col,     lw = 2.2, label = "boarding  $tag")
-    plot!(q, h, cp;  color = :black,  lw = 1.4, ls = :dash, label = "seat capacity K(t)")
+    plot!(q, h, cp;  color = :black,  lw = 1.8, ls = :dash, label = "seat capacity K(t)")
+    plot!(q, h, brd; color = col,     lw = 1.8, alpha = 0.85, label = "boarding  $tag")
 
     # --- the support: crossings, worst instant, centroid --------------------
     for w in R.win
@@ -241,24 +257,16 @@ function inc_panel(S, k::Int, sc)
         vline!(q, [t0d, w.t1]; color = :gray25, lw = 1.1, ls = :dot,   label = "")
         vline!(q, [tbd];       color = col,     lw = 1.4, ls = :dashdot, label = "")
 
-        # --- the worst instant: mark the GAP, not a point on the demand curve.
-        # `tpk` is the argmax of g = dem − brd, which is NOT the argmax of dem:
-        # the shortfall peaks while boarding is still ramping, earlier than the
-        # demand maximum.  Drawing the vertical segment from brd(tpk) to
-        # dem(tpk) puts the indicator where the quantity lives and makes its
-        # length on the y axis equal to the reported peak shortfall `dpk`.
         kk = argmin(abs.(h .- tpd))
-        plot!(q, [tpd, tpd], [brd[kk], dem[kk]]; color = :black, lw = 1.8, label = "")
-        scatter!(q, [tpd, tpd], [brd[kk], dem[kk]]; m = :hline, ms = 6,
+        plot!(q, [tpd, tpd], [cp[kk], dem[kk]]; color = :black, lw = 1.8, label = "")
+        scatter!(q, [tpd, tpd], [cp[kk], dem[kk]]; m = :hline, ms = 6,
                  color = :black, markerstrokewidth = 1.4, label = "")
-        # label at the top of the segment, thrown toward the emptier half of the
-        # panel so it clears both the legend (upper right) and the summary box
+        # thrown toward the emptier half, and held below the legend band
         hal, dx = tpd ≤ 12.0 ? (:left, 0.25) : (:right, -0.25)
-        annotate!(q, tpd + dx, dem[kk],
-                  text(@sprintf("max %.0f people/h  @ %s", w.dpk, hhmm(w.tpk)),
+        annotate!(q, tpd + dx, min(dem[kk], 0.73 * ym),
+                  text(@sprintf("max %.0f people/h\n@ %s", w.dpk, hhmm(w.tpk)),
                        7, :black, hal))
 
-        # --- the support, labelled in clock time alongside each rule ---------
         for (xv, lb, cc) in ((t0d, "t₀ = " * hhmm(w.t0),   :gray25),
                              (w.t1, "t₁ = " * hhmm(w.t1),   :gray25),
                              (tbd,  "t̄ = "  * hhmm(w.tbar), col))
@@ -270,12 +278,12 @@ function inc_panel(S, k::Int, sc)
 
     # --- numeric summary box --------------------------------------------------
     if !isempty(R.win)
-        w   = R.win[argmax([ww.area for ww in R.win])]
-        Wq  = trapz(h, S.Q[:, k])                       # person-hours queued / day
-        mwq = 60 * Wq / max(trapz(h, brd), 1e-12)       # Little's law mean wait [min]
-        txt = @sprintf("I = ∫[Dem − B]₊ dt = %.0f trips/day\n[t₀, t₁] = [%s, %s]   (Δ = %s)\npeak shortfall %.0f people/h at %s\ncentroid t̄ = %s\n∫Q dt = %.0f person-h   (mean wait %s)",
+        w  = R.win[argmax([ww.area for ww in R.win])]
+        sk = trapz(h, cp)                                # seats scheduled / day
+        sd = trapz(h, dem)                               # trips demanded / day
+        txt = @sprintf("I = ∫[Dem − K]₊ dt = %.0f trips/day\n[t₀, t₁] = [%s, %s]   (Δ = %s)\npeak deficit %.0f people/h at %s\ncentroid t̄ = %s\nseats %.0f/day vs demand %.0f/day  (%.0f%%)",
                        R.area, hhmm(w.t0), hhmm(w.t1), hmdur(w.dur),
-                       w.dpk, hhmm(w.tpk), hhmm(w.tbar), Wq, hmdur(mwq / 60))
+                       w.dpk, hhmm(w.tpk), hhmm(w.tbar), sk, sd, 100 * sk / sd)
         # keep the box clear of the peak: right of it in the morning direction,
         # left of it in the evening direction
         xa, ya, ha = k == 1 ? (23.5, 0.45 * ym, :right) : (0.5, 0.78 * ym, :left)
@@ -289,8 +297,8 @@ end
                        dt = 0.005, alg = Tsit5()) -> NamedTuple
 
 Build and save the **two** single-direction inconvenience figures for the
-scenario keyed `name` (the transit-oriented panel of `fig4_rail_performance`
-split into its two directions and annotated with the metric):
+scenario keyed `name` (the corresponding panel of `fig4_rail_performance` split
+into its two directions and annotated with the capacity-deficit metric):
 
 * `outdir/fig_<name>_rail_12.{png,pdf}` — rail 1 → 2 (morning peak)
 * `outdir/fig_<name>_rail_21.{png,pdf}` — rail 2 → 1 (evening peak)
@@ -315,20 +323,20 @@ function plot_inconvenience(results, scen; name = "transit", outdir = OUTDIR,
     end
 
     # --- console table ---------------------------------------------------------
-    @printf("\n  %-6s %12s %8s %8s %9s %8s %8s %12s %10s %10s\n",
+    @printf("\n  %-6s %12s %8s %8s %9s %8s %8s %12s %10s %8s\n",
             "dir", "I[trips]", "t0", "t1", "dur", "tpk", "tbar",
-            "peak[ppl/h]", "served[%]", "mean wait")
+            "peak[ppl/h]", "seats/day", "seats/dem")
     for (tag, R, k) in (("1→2", R12, 1), ("2→1", R21, 2))
-        sb = trapz(S.hod, S.B[:, k]);  sd = trapz(S.hod, S.Dem[:, k])
-        wq = trapz(S.hod, S.Q[:, k]) / max(sb, 1e-12)        # mean wait [h]
+        sk = trapz(S.hod, S.cap[:, k])                   # scheduled seats / day
+        sd = trapz(S.hod, S.Dem[:, k])                   # trips demanded / day
         if isempty(R.win)
-            @printf("  %-6s %12.0f %8s %8s %9s %8s %8s %12s %10.1f %10s\n",
-                    tag, 0.0, "–", "–", "–", "–", "–", "–", 100 * sb / sd, hmdur(wq))
+            @printf("  %-6s %12.0f %8s %8s %9s %8s %8s %12s %10.0f %7.0f%%\n",
+                    tag, 0.0, "–", "–", "–", "–", "–", "–", sk, 100 * sk / sd)
         else
             w = R.win[argmax([ww.area for ww in R.win])]
-            @printf("  %-6s %12.0f %8s %8s %9s %8s %8s %12.0f %10.1f %10s\n",
+            @printf("  %-6s %12.0f %8s %8s %9s %8s %8s %12.0f %10.0f %7.0f%%\n",
                     tag, R.area, hhmm(w.t0), hhmm(w.t1), hmdur(w.dur),
-                    hhmm(w.tpk), hhmm(w.tbar), w.dpk, 100 * sb / sd, hmdur(wq))
+                    hhmm(w.tpk), hhmm(w.tbar), w.dpk, sk, 100 * sk / sd)
         end
     end
     println()
