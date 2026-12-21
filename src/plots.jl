@@ -17,7 +17,7 @@ gr()
 
 @isdefined(utility_features) || error("plots.jl depends on utils.jl: include(\"utils.jl\") first")
 
-const PLT_KW   = (titlefontsize = 10, guidefontsize = 9, tickfontsize = 8, legendfontsize = 7,
+const PLT_KW   = (titlefontsize = 16, guidefontsize = 14, tickfontsize = 12, legendfontsize = 11,
                   framestyle = :box, grid = true, gridalpha = 0.25)
 const COL_ROAD = "#7f7f7f"
 const COL_RAIL = "#ff7f0e"

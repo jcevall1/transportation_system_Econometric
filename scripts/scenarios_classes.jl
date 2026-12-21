@@ -18,7 +18,7 @@
 include(joinpath(@__DIR__, "scenarios.jl"))
 include(joinpath(ROOT, "src", "choice.jl"))
 include(joinpath(ROOT, "src", "classes.jl"))
-include(joinpath(ROOT, "src", "plots_classes.jl"))
+include(joinpath(@__DIR__, "plots_classes.jl"))
 
 # Choice-model levers per scenario (merged after the table overrides).
 #   transit    — fare subsidy and a service-quality gain (reliability, comfort)

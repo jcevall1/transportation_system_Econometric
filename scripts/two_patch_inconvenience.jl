@@ -895,8 +895,8 @@ house style for a two-column manuscript figure.
 """
 function setup_plots()
     default(framestyle = :box, grid = true, gridalpha = 0.18,
-            legendfontsize = 7, guidefontsize = 9, titlefontsize = 10,
-            tickfontsize = 8, foreground_color_legend = nothing,
+            legendfontsize = 11, guidefontsize = 14, titlefontsize = 16,
+            tickfontsize = 12, foreground_color_legend = nothing,
             background_color_legend = RGBA(1, 1, 1, 0.75), dpi = 200)
 end
 
@@ -937,9 +937,9 @@ function fig_concept(d, s)
         scatter!(pa, [w.tpk], [dem[argmin(abs.(h .- w.tpk))]];
                  m = :circle, ms = 4, c = s.col, label = "")
         annotate!(pa, w.t0, 0.93 * maximum(dem),
-                  text(@sprintf("t₀=%.2f", w.t0), 7, :right, :grey20))
+                  text(@sprintf("t₀=%.2f", w.t0), 10, :right, :grey20))
         annotate!(pa, w.t1, 0.84 * maximum(dem),
-                  text(@sprintf("t₁=%.2f", w.t1), 7, :left, :grey20))
+                  text(@sprintf("t₁=%.2f", w.t1), 10, :left, :grey20))
     end
 
     g  = max.(dem .- brd, 0.0)                        # the integrand itself
@@ -998,7 +998,7 @@ function fig_scenarios(R)
         txt = @sprintf("I_L = %.0f   I_H = %.0f trips/day\n[t₀,t₁] = [%.1f, %.1f] h",
                        R[s.key].d.inc[1], R[s.key].d.inc[2],
                        R[s.key].d.t0[1], R[s.key].d.t1[1])
-        annotate!(p, 23.3, 0.92 * ymax, text(txt, 7, :right, :grey20))
+        annotate!(p, 23.3, 0.92 * ymax, text(txt, 10, :right, :grey20))
         push!(ps, p)
     end
     return plot(ps...; layout = (2, 2), size = (1280, 820),
@@ -1063,7 +1063,7 @@ function fig_alternatives(R)
     for i in 1:nS
         r = pcH[i] > 0 ? pcL[i] / pcH[i] : 0.0
         annotate!(pb, max(pcL[i], pcH[i]), i + 0.28,
-                  text(@sprintf("L/H = %.2f", r), 7, :right, :grey20))
+                  text(@sprintf("L/H = %.2f", r), 10, :right, :grey20))
     end
 
     # ---- (c) heat map: hourly shortfall rate, scenario x hour --------------
@@ -1103,7 +1103,7 @@ function fig_alternatives(R)
               title = "(e) policy trade-off plane", legend = false)
     for i in 1:nS                      # down-left is better on both axes
         scatter!(pe, [ex[i]], [ey[i]]; m = :circle, ms = 9, c = cl[i], label = "")
-        annotate!(pe, ex[i], ey[i] * 1.06 + 20, text(nm[i], 7, :center, :grey20))
+        annotate!(pe, ex[i], ey[i] * 1.06 + 20, text(nm[i], 10, :center, :grey20))
     end
 
     # ---- (f) reliability: share of demand actually served ------------------
@@ -1158,7 +1158,7 @@ function fig_windows(R)
         end
     end
     plot!(pa; yticks = (lane_y, lanes), ylim = (0.3, yy + 0.7),
-          tickfontsize = 6, size = (800, 600))
+          tickfontsize = 10, size = (800, 600))
 
     # ---- (b) monetised burden, stacked by stratum --------------------------
     xs = collect(1:length(ks))

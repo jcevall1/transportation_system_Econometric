@@ -272,7 +272,7 @@ function inc_panel(S, k::Int, sc)
                              (tbd,  "t̄ = "  * hhmm(w.tbar), col))
             # anchored at the baseline and growing upward: the band interior is
             # shaded, so text placed mid-height would sit on top of the fill
-            annotate!(q, xv + 0.22, 0.02 * ym, text(lb, 7, cc, :left, rotation = 90))
+            annotate!(q, xv + 0.22, 0.02 * ym, text(lb, 10, cc, :left, rotation = 90))
         end
     end
 
@@ -287,7 +287,7 @@ function inc_panel(S, k::Int, sc)
         # keep the box clear of the peak: right of it in the morning direction,
         # left of it in the evening direction
         xa, ya, ha = k == 1 ? (23.5, 0.45 * ym, :right) : (0.5, 0.78 * ym, :left)
-        annotate!(q, xa, ya, text(txt, 7, :gray20, ha))
+        annotate!(q, xa, ya, text(txt, 10, :gray20, ha))
     end
     return q, R
 end
