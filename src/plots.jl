@@ -55,6 +55,17 @@ function compose(p1, p2, p3, p4; figsize = (1250, 880))
 end
 
 """
+    compose_row(ps...; figsize = (650 * length(ps), 620)) -> Plots.Plot
+
+Assemble the panels `ps` in a single row (`1 × length(ps)`).
+"""
+function compose_row(ps...; figsize = (650 * length(ps), 620))
+    return plot(ps...; layout = (1, length(ps)), size = figsize,
+                left_margin = 12Plots.mm, bottom_margin = 12Plots.mm,
+                top_margin = 4Plots.mm, right_margin = 6Plots.mm, dpi = 180)
+end
+
+"""
     savefig2(plt, stem, outdir)
 
 Save `plt` as `outdir/stem.png` and `outdir/stem.pdf`.
@@ -94,15 +105,15 @@ end
 """
     plot_speed_emissions(results, scen; outdir) -> Plots.Plot
 
-Figure 3: corridor speeds against the free-flow limit, the road CO2 emission
-rate (log scale) and daily CO2 totals stacked by mode.
+Figure 3: corridor speeds against the free-flow limit, (a) 1→2 and (b) 2→1, and
+(c) the road CO2 emission rate (log scale), in a single row. The daily CO2
+totals by mode now live in `plot_mode_shares_co2` (fig1b).
 """
 function plot_speed_emissions(results, scen; outdir)
     p1 = panel("(a) Mean speed, corridor 1→2"; ylabel = "mi/h", legend = :bottomright)
     p2 = panel("(b) Mean speed, corridor 2→1"; ylabel = "mi/h", legend = false)
-    p3 = panel("(c) Road CO₂ emission rate (both corridors)"; ylabel = "kg CO₂ / h",
+    p3 = panel("(c) Road CO₂ emission rate"; ylabel = "kg CO₂ / h",
                yscale = :log10, legend = false)
-    p4 = plot(; title = "(d) Daily CO₂ by mode", ylabel = "t CO₂ / day", PLT_KW..., legend = :topleft)
     for sc in scen
         d = results[sc.name].diag
         series!(p1, sc, d.hod, d.V[:, 1])
@@ -112,16 +123,72 @@ function plot_speed_emissions(results, scen; outdir)
     Vf = results[scen[1].name].p.Vf
     hline!(p1, [Vf[1]]; ls = :dash, color = :gray, lw = 1.2, label = "free-flow speed")
     hline!(p2, [Vf[2]]; ls = :dash, color = :gray, lw = 1.2, label = "")
-    # stacked bars: draw the total (rail colour) first, then overlay the road part
+    plt = compose_row(p1, p2, p3; figsize = (2000, 620))
+    savefig2(plt, "fig3_speed_emissions", outdir)
+    return plt
+end
+
+"""
+    plot_emissions(results, scen; outdir) -> Plots.Plot
+
+Figure 3b, one row: (a) road CO2 emission rate and (b) rail CO2 emission rate
+over the day [kg CO2 / h, both corridors summed; road on a log scale, rail linear], and (c) daily CO2
+totals [t / day] for road and rail side by side, one pair of bars per scenario.
+"""
+function plot_emissions(results, scen; outdir)
     ns     = length(scen)
     shorts = [sc.short for sc in scen]
-    Er     = [results[sc.name].diag.daily.Eroad for sc in scen] ./ 1e3   # [t/day]
-    Et     = [results[sc.name].diag.daily.Erail for sc in scen] ./ 1e3
-    bar!(p4, 1:ns, Er .+ Et; label = "rail", color = COL_RAIL, bar_width = 0.6,
+    Ymax = 1.55 * maximum(maximum(results[sc.name].diag.Ettot) for sc in scen)
+    p1 = panel("(a) Road CO₂ emission rate"; ylabel = "kg CO₂ / h", yscale = :log10, legend = false)
+    p2 = panel("(b) Rail CO₂ emission rate"; ylabel = "kg CO₂ / h", ylims = (0, Ymax),
+               legend = :topright, legend_columns = 2)
+    for sc in scen
+        d = results[sc.name].diag
+        series!(p1, sc, d.hod, d.Ertot)
+        series!(p2, sc, d.hod, d.Ettot)
+    end
+    Er = [results[sc.name].diag.daily.Eroad for sc in scen] ./ 1e3   # [t/day]
+    Et = [results[sc.name].diag.daily.Erail for sc in scen] ./ 1e3
+    p3 = plot(; title = "(c) Daily CO₂ by mode", ylabel = "t CO₂ / day",
+                ylims = (0, 1.25 * maximum(vcat(Er, Et))), PLT_KW..., legend = :topright,
+                legend_columns = 2)
+    bar!(p3, (1:ns) .- 0.19, Er; label = "road", color = COL_ROAD, bar_width = 0.36,
          xticks = (1:ns, shorts), xrotation = 12)
-    bar!(p4, 1:ns, Er; label = "road", color = COL_ROAD, bar_width = 0.6)
-    plt = compose(p1, p2, p3, p4)
-    savefig2(plt, "fig3_speed_emissions", outdir)
+    bar!(p3, (1:ns) .+ 0.19, Et; label = "rail", color = COL_RAIL, bar_width = 0.36)
+    plt = compose_row(p1, p2, p3; figsize = (2000, 620))
+    savefig2(plt, "fig3b_emissions", outdir)
+    return plt
+end
+
+"""
+    plot_mode_shares_co2(results, scen; outdir) -> Plots.Plot
+
+Figure 1b: (a) mode-eligible population shares ρ (rail, road, stay) and
+(b) daily CO2 by mode [t/day], one bar per scenario (rail stacked on road).
+"""
+function plot_mode_shares_co2(results, scen; outdir)
+    ns     = length(scen)
+    shorts = [sc.short for sc in scen]
+    ρt = [results[sc.name].p.ρtrain[1] for sc in scen]
+    ρr = [results[sc.name].p.ρroad[1]  for sc in scen]
+    Er = [results[sc.name].diag.daily.Eroad for sc in scen] ./ 1e3   # [t/day]
+    Et = [results[sc.name].diag.daily.Erail for sc in scen] ./ 1e3
+    p1 = plot(; title = "(a) Mode-eligible population shares ρ", ylabel = "share",
+                ylims = (0, 1.2), yticks = 0:0.25:1, PLT_KW..., legend = :topright,
+                legend_columns = 3)
+    bar!(p1, 1:ns, ones(ns);  label = "stay", color = :lightgray, bar_width = 0.6,
+         xticks = (1:ns, shorts), xrotation = 12)
+    bar!(p1, 1:ns, ρt .+ ρr;  label = "road", color = COL_ROAD, bar_width = 0.6)
+    bar!(p1, 1:ns, ρt;        label = "rail", color = COL_RAIL, bar_width = 0.6)
+    # stacked bars: draw the total (rail colour) first, then overlay the road part
+    p2 = plot(; title = "(b) Daily CO₂ by mode", ylabel = "t CO₂ / day",
+                ylims = (0, 1.25 * maximum(Er .+ Et)), PLT_KW..., legend = :topright,
+                legend_columns = 2)
+    bar!(p2, 1:ns, Er .+ Et; label = "rail", color = COL_RAIL, bar_width = 0.6,
+         xticks = (1:ns, shorts), xrotation = 12)
+    bar!(p2, 1:ns, Er; label = "road", color = COL_ROAD, bar_width = 0.6)
+    plt = compose_row(p1, p2; figsize = (1400, 620))
+    savefig2(plt, "fig1b_mode_shares_co2", outdir)
     return plt
 end
 
@@ -158,33 +225,26 @@ end
 """
     plot_forcing(results, scen; outdir) -> Plots.Plot
 
-Figure 1: scenario forcing. (a) Road trip-generation rate γroad,12(u,v) — the
+Figure 1: scenario forcing. Top row: road trip-generation rate γroad(u,v) for
+(a) patch 1→2 (morning-peaked) and (b) patch 2→1 (evening-peaked); the
 demand-management profile is lower and wider than the baseline with a similar
-daily integral; (b) the same for direction 2→1, γroad,21(u,v), the evening-peaked
-mirror image; (c) scheduled train frequency n₁₂(u,v) with the shared double-peak
-structure of the commute; (d) mode-eligible population shares ρ (rail, road,
-stay). The conservation check is reported in `model_report.txt` and in the
-`drift_*` columns of `scenario_comparison.csv`.
+daily integral. Bottom row: scheduled train frequency n(u,v) for (c) patch 1→2
+and (d) patch 2→1. The mode-eligible shares ρ are no longer drawn here; the
+conservation check is reported in `model_report.txt` and in the `drift_*`
+columns of `scenario_comparison.csv`.
 """
 function plot_forcing(results, scen; outdir)
-    ns     = length(scen)
-    shorts = [sc.short for sc in scen]
     p1 = panel("(a) Road trip-generation rate γroad,1→2"; ylabel = "1/h", legend = :topright)
     p2 = panel("(b) Road trip-generation rate γroad,2→1"; ylabel = "1/h", legend = false)
     p3 = panel("(c) Scheduled train frequency n₁₂";       ylabel = "trains / h", legend = false)
-    p4 = plot(; title = "(d) Mode-eligible population shares ρ", ylabel = "share",
-                ylims = (0, 1.05), PLT_KW..., legend = :topright)
+    p4 = panel("(d) Scheduled train frequency n₂₁";       ylabel = "trains / h", legend = false)
     for sc in scen
         d = results[sc.name].diag
         series!(p1, sc, d.hod, d.gro[:, 1])          # γroad,12(u,v): morning-peaked
         series!(p2, sc, d.hod, d.gro[:, 2])          # γroad,21(u,v): evening-peaked
-        series!(p3, sc, d.hod, d.ntr[:, 1])          # n₁₂(u,v): symmetric double peak
+        series!(p3, sc, d.hod, d.ntr[:, 1])          # n₁₂(u,v)
+        series!(p4, sc, d.hod, d.ntr[:, 2])          # n₂₁(u,v)
     end
-    ρt = [results[sc.name].p.ρtrain[1] for sc in scen]
-    ρr = [results[sc.name].p.ρroad[1]  for sc in scen]
-    bar!(p4, 1:ns, ones(ns);  label = "stay", color = :lightgray, bar_width = 0.6, xticks = (1:ns, shorts))
-    bar!(p4, 1:ns, ρt .+ ρr;  label = "road", color = COL_ROAD,   bar_width = 0.6)
-    bar!(p4, 1:ns, ρt;        label = "rail", color = COL_RAIL,   bar_width = 0.6)
     plt = compose(p1, p2, p3, p4)
     savefig2(plt, "fig1_forcing", outdir)
     return plt
@@ -284,13 +344,15 @@ end
 """
     plot_all(results, scen; outdir) -> NamedTuple
 
-Build and save the six composite figures in their numbering order; returns them
-as `(; forcing, occupancy, speed_emissions, rail, welfare, demand)`.
+Build and save the eight composite figures in their numbering order; returns them
+as `(; forcing, mode_shares_co2, occupancy, speed_emissions, emissions, rail, welfare, demand)`.
 """
 function plot_all(results, scen; outdir)
     return (; forcing         = plot_forcing(results, scen; outdir),
+              mode_shares_co2 = plot_mode_shares_co2(results, scen; outdir),
               occupancy       = plot_occupancy(results, scen; outdir),
               speed_emissions = plot_speed_emissions(results, scen; outdir),
+              emissions       = plot_emissions(results, scen; outdir),
               rail            = plot_rail(results, scen; outdir),
               welfare         = plot_welfare(results, scen; outdir),
               demand          = plot_demand(results, scen; outdir))

@@ -1,6 +1,6 @@
 ==============================================================================
 Two-patch model with two income classes and endogenous mode choice
-generated 2026-12-21 07:39:10  |  Julia 1.12.3
+generated 2026-12-21 16:38:52  |  Julia 1.12.3
 ==============================================================================
 
 CLASSES (V_gm = alpha_gm - betaC_g C_m - betaT_g T_m; adaptive s' = lambda (p - s))

@@ -265,8 +265,8 @@ condition, corridor lengths and speed limits; they differ only in the parameters
 
 | parameter | Baseline | Transit-oriented | Rail disruption | Demand management |
 |---|---|---|---|---|
-| rail-eligible share ρtrain | 0.30 | 0.50 | 0.05 | 0.30 |
-| road-eligible share ρroad | 0.65 | 0.45 | 0.85 | 0.65 |
+| rail-eligible share ρtrain | 0.30 | 0.60 | 0.05 | 0.30 |
+| road-eligible share ρroad | 0.65 | 0.35 | 0.85 | 0.65 |
 | train frequency base / peak amplitude (trains/h) | 4 / 8 | 8 / 14 | 2 / 2 | 4 / 8 |
 | seats per train K* | 200 | 260 | 200 | 200 |
 | boarding rate κ (1/h) | 1.8 | 2.4 | 1.2 | 1.8 |
@@ -274,13 +274,13 @@ condition, corridor lengths and speed limits; they differ only in the parameters
 | congestion sensitivity β₁₂, β₂₁ | 13.5, 12.0 | 9.0, 8.0 | 18.0, 16.0 | 13.5, 12.0 |
 | occupancy θ₁₂, θ₂₁ (people/vehicle) | 1.25, 1.20 | 1.35, 1.30 | 1.10, 1.10 | 1.45, 1.40 |
 | rail emission factor (g CO₂ / train-mi) | 12 000 | 6 000 | 12 000 | 12 000 |
-| congestion aversion α | 1.0 | 1.0 | 1.0 | 2.0 |
+| congestion aversion α₁₂, α₂₁ | 3.0, 5.0 | 3.0, 5.0 | 3.0, 5.0 | 2.0, 4.0 |
 | road peak sharpness m | 8 | 8 | 8 | 4 |
 
 Held fixed: $M = 60{,}000$ people, $N_{\mathrm{veh}} = 54{,}000$ vehicles, $L = 12$ mi,
 $V^{\mathrm f} = 75$ mi/h, $L^{\mathrm{rail}} = 13$ mi, $\mu^{\mathrm{train}} = 1.8$ /h,
 $\epsilon^0 = 400$ g/veh-mi, $\eta = 0.5$, AM/PM peaks at 08:00 and 17:00, rail demand
-amplitude 0.35 /h, off-peak floors 0.005 /h.
+amplitude 2.35 /h, off-peak floors 0.005 /h.
 
 * **Baseline weekday commute.** A typical, road-favouring corridor where a meaningful minority
   has access to rail; commuter-rail service ramps from 4 to about 12 trains/h at the peak. The
@@ -296,8 +296,9 @@ amplitude 0.35 /h, off-peak floors 0.005 /h.
   sensitivity, lower occupancy (displaced commuters drive alone) and platform crowding.
   *Does the congestion feedback produce a self-limiting outcome rather than a linear scaling of
   baseline congestion?*
-* **Demand management.** Congestion pricing raises the aversion sensitivity to $\alpha = 2$ —
-  the self-limiting regime of the departure–arrival balance — peak spreading halves the
+* **Demand management.** Congestion pricing sets the aversion sensitivity to
+  $\alpha = (2, 4)$ (baseline: $(3, 5)$) — still the self-limiting regime $\alpha > 1$ of the
+  departure–arrival balance — peak spreading halves the
   sharpness $m$ with the amplitude rescaled so that daily trips are roughly unchanged, and
   carpool incentives raise occupancy. *How much of the transit scenario's gain can be obtained
   without new rail capacity?*

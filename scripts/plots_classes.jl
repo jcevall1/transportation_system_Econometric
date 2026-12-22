@@ -224,13 +224,266 @@ function plot_class_outcomes(results, scen; outdir)
 end
 
 """
+    class_travel_times(d, p) -> NamedTuple
+
+Door-to-door travel times [min] over the analysis day for the two-class system
+(n × 2 matrices, columns = directions 1→2, 2→1):
+
+    road = 60 L / V                   in-vehicle time at the current corridor speed
+    rail = 60 (wait + 1/μtr)          platform wait (Q/cap, floor 1/κ) + ride
+    mean = (w_road road + w_rail rail) / (w_road + w_rail)
+
+The weights are the hourly person-departures by road (ϑ Σ_g D_g) and by rail
+(Σ_g Dem_g), so `mean` is the average time of a person who starts a trip in
+that hour, whatever the class.
+
+Worked example, baseline, 1→2 at 07:30: road 11.2 min (57 % of trips), rail
+66.7 min (43 %), mean = 0.57·11.2 + 0.43·66.7 = 34.8 min. The curve is a mode-mix
+average, so it moves when the mode shares move, not only when times change.
+"""
+function class_travel_times(d, p)
+    ϑ = p.θ .* (p.Nveh / p.M)
+    n = length(d.hod)
+    road = zeros(n, 2);  rail = zeros(n, 2);  avg = zeros(n, 2)
+    for k in 1:2
+        road[:, k] = 60 .* ttime_road.(p.L[k], p.Vf[k], p.β[k], d.Ctot[:, k])
+        rail[:, k] = 60 .* ttime_rail.(d.wait[:, k], p.μtr[k])
+        wr = ϑ[k] .* vec(sum(d.D[:, k, :],   dims = 2))
+        wt =         vec(sum(d.Dem[:, k, :], dims = 2))
+        avg[:, k] = (wr .* road[:, k] .+ wt .* rail[:, k]) ./ max.(wr .+ wt, 1e-12)
+    end
+    return (; road, rail, mean = avg)
+end
+
+"""
+    plot_class_travel_time(results, scen; outdir) -> Plots.Plot
+
+Figure 8b: mean door-to-door travel time per person starting a trip in each hour,
+(a) patch 1→2 and (b) patch 2→1, one line per scenario. The dashed grey line is
+the free-flow road time L / Vf.
+"""
+function plot_class_travel_time(results, scen; outdir)
+    p1 = panel("(a) Mean travel time per trip, 1→2"; ylabel = "travel time [min]", legend = :topright)
+    p2 = panel("(b) Mean travel time per trip, 2→1"; ylabel = "travel time [min]", legend = false)
+    for sc in scen
+        r = results[sc.name];  tt = class_travel_times(r.diag, r.p)
+        series!(p1, sc, r.diag.hod, tt.mean[:, 1])
+        series!(p2, sc, r.diag.hod, tt.mean[:, 2])
+    end
+    p = results[scen[1].name].p
+    hline!(p1, [60 * p.L[1] / p.Vf[1]]; ls = :dash, color = :gray, lw = 1.2, label = "free-flow road time")
+    hline!(p2, [60 * p.L[2] / p.Vf[2]]; ls = :dash, color = :gray, lw = 1.2, label = "")
+    plt = compose_row(p1, p2; figsize = (1400, 620))
+    savefig2(plt, "fig8b_travel_time", outdir)
+    return plt
+end
+
+# -----------------------------------------------------------------------------
+# Travel-time alternatives to Figure 8b
+# -----------------------------------------------------------------------------
+"""
+    headroom!(plt; frac = 0.4)
+
+Extend the upper y-limit of `plt` by `frac` of its current range, so a top-right
+legend does not cover the curves.
+"""
+function headroom!(plt; frac = 0.4)
+    lo, hi = Plots.ylims(plt)
+    ylims!(plt, (lo, hi + frac * (hi - lo)))
+    return plt
+end
+
+"""
+    departure_weights(d, p, k; g = nothing) -> (wr, wt)
+
+Hourly person-departures in direction `k` by road (ϑ D) and by rail (Dem), summed
+over both classes or, with `g`, for class `g` only.
+"""
+function departure_weights(d, p, k; g = nothing)
+    ϑ  = p.θ .* (p.Nveh / p.M)
+    gs = g === nothing ? (1:NG) : (g:g)
+    return ϑ[k] .* vec(sum(d.D[:, k, gs], dims = 2)), vec(sum(d.Dem[:, k, gs], dims = 2))
+end
+
+"""
+    plot_class_travel_time_modes(results, scen; outdir) -> Plots.Plot
+
+Figure 8c: travel time by mode, so that the road / rail mix does not move the
+curves. Top row: road time 60 L / V, with V the corridor speed set by total
+road occupancy, for (a) 1→2 and (b) 2→1 (dashed grey = free flow L / Vf).
+Bottom row: rail time = platform wait + ride for (c) 1→2 and (d) 2→1, where
+wait = max(1/κ, Q/cap) (Little's law, floored at the mean boarding time 1/κ) and
+ride = 1/μtr. The flat rail segments are that floor, 60 (1/κ + 1/μtr): the queue
+is short, so the wait does not change over the day [min].
+"""
+function plot_class_travel_time_modes(results, scen; outdir)
+    ps = [panel("(a) Road: 60·L/V, 1→2";  ylabel = "minutes", legend = :topright),
+          panel("(b) Road: 60·L/V, 2→1";  ylabel = "minutes", legend = false),
+          panel("(c) Rail: wait + ride, 1→2";  ylabel = "minutes", legend = false),
+          panel("(d) Rail: wait + ride, 2→1";  ylabel = "minutes", legend = false)]
+    for sc in scen
+        r = results[sc.name];  tt = class_travel_times(r.diag, r.p)
+        series!(ps[1], sc, r.diag.hod, tt.road[:, 1]);  series!(ps[2], sc, r.diag.hod, tt.road[:, 2])
+        series!(ps[3], sc, r.diag.hod, tt.rail[:, 1]);  series!(ps[4], sc, r.diag.hod, tt.rail[:, 2])
+    end
+    p = results[scen[1].name].p
+    hline!(ps[1], [60 * p.L[1] / p.Vf[1]]; ls = :dash, color = :gray, lw = 1.2, label = "free-flow")
+    hline!(ps[2], [60 * p.L[2] / p.Vf[2]]; ls = :dash, color = :gray, lw = 1.2, label = "")
+    plt = compose(ps...)
+    savefig2(plt, "fig8c_travel_time_by_mode", outdir)
+    return plt
+end
+
+"""
+    plot_class_travel_time_classes(results, scen; outdir) -> Plots.Plot
+
+Figure 8d: mean door-to-door time per person starting a trip, by income class
+(rows) and direction (columns). The road and rail times are the same for both
+classes; the curves differ through the mode each class chooses.
+"""
+function plot_class_travel_time_classes(results, scen; outdir)
+    labels = [c.label for c in results[scen[1].name].p.classes]
+    ps = [panel("($('a' + 2(g - 1) + k - 1)) $(uppercasefirst(labels[g])), $(k == 1 ? "1→2" : "2→1")";
+                ylabel = "minutes", legend = (g == 1 && k == 1 ? :topright : false))
+          for g in 1:NG for k in 1:2]
+    for sc in scen
+        r = results[sc.name];  d = r.diag;  tt = class_travel_times(d, r.p)
+        for g in 1:NG, k in 1:2
+            wr, wt = departure_weights(d, r.p, k; g)
+            avg = (wr .* tt.road[:, k] .+ wt .* tt.rail[:, k]) ./ max.(wr .+ wt, 1e-12)
+            series!(ps[2(g - 1) + k], sc, d.hod, avg)
+        end
+    end
+    headroom!(ps[1])
+    plt = compose(ps...)
+    savefig2(plt, "fig8d_travel_time_by_class", outdir)
+    return plt
+end
+
+"""
+    plot_class_delay(results, scen; outdir) -> Plots.Plot
+
+Figure 8e: mean delay per trip started in each hour, (a) 1→2, (b) 2→1 [min].
+Each traveller's delay is the time of the mode used minus that mode's uncongested
+time (road: 60 L / Vf; rail: 60 (1/κ + 1/μtr), i.e. the wait floor plus the ride).
+Road and rail delays are averaged with the hourly departures as weights
+(road ϑ ΣD_g, rail ΣDem_g), so the curve is a mode-mix average: a few rail riders
+with a long queue can dominate it (Rail disruption at the AM peak: road 3.1 min x 78 %,
+rail 60.8 min x 22 % -> 15.9 min). It does not charge anyone for switching mode.
+"""
+function plot_class_delay(results, scen; outdir)
+    p1 = panel("(a) Mean delay per trip, 1→2"; ylabel = "delay [min]", legend = :topright)
+    p2 = panel("(b) Mean delay per trip, 2→1"; ylabel = "delay [min]", legend = false)
+    for sc in scen
+        r = results[sc.name];  d = r.diag;  p = r.p;  tt = class_travel_times(d, p)
+        for (k, pk) in ((1, p1), (2, p2))
+            wr, wt = departure_weights(d, p, k)
+            dr = tt.road[:, k] .- 60 * p.L[k] / p.Vf[k]
+            dt = tt.rail[:, k] .- 60 * (1 / p.κ + 1 / p.μtr[k])
+            series!(pk, sc, d.hod, (wr .* dr .+ wt .* dt) ./ max.(wr .+ wt, 1e-12))
+        end
+    end
+    hline!(p1, [0.0]; color = :black, lw = 0.8, label = "")
+    hline!(p2, [0.0]; color = :black, lw = 0.8, label = "")
+    plt = compose_row(p1, p2; figsize = (1400, 620))
+    savefig2(plt, "fig8e_delay", outdir)
+    return plt
+end
+
+"""
+    time_components(d, p) -> NamedTuple
+
+Person-hours in the system, as people present at each hour (n × 1 series, count
+of people): in vehicles `drive` = M Σ_k ϑ_k C_k, on platforms `wait` = M Σ_k Q_k
+and on trains `ride` = M Σ_g Σ_k T_gk.
+"""
+function time_components(d, p)
+    ϑ     = p.θ .* (p.Nveh / p.M)
+    drive = p.M .* (ϑ[1] .* d.Ctot[:, 1] .+ ϑ[2] .* d.Ctot[:, 2])
+    wait  = p.M .* vec(sum(d.Qtot, dims = 2))
+    ride  = p.M .* vec(sum(d.Tg, dims = (2, 3)))
+    return (; drive, wait, ride)
+end
+
+"""
+    plot_class_time_budget(results, scen; outdir) -> Plots.Plot
+
+Figure 8f: where the travel time goes. Stacked bars per scenario of driving,
+platform wait and in-train time, (a) per capita per day [min] and (b) per trip
+[min]. They extend Figure 8(b), the per-trip total, by its three components.
+"""
+function plot_class_time_budget(results, scen; outdir)
+    ns     = length(scen)
+    shorts = [sc.short for sc in scen]
+    pc = zeros(ns, 3);  pt = zeros(ns, 3)
+    for (i, sc) in enumerate(scen)
+        r = results[sc.name];  d = r.diag;  p = r.p
+        tc = time_components(d, p)
+        hrs = [trapz(d.t, tc.drive), trapz(d.t, tc.wait), trapz(d.t, tc.ride)] ./ p.M   # person-h / capita / day
+        trips = sum(c.trips_pc * c.w for c in d.cls)
+        pc[i, :] = 60 .* hrs;  pt[i, :] = 60 .* hrs ./ trips
+    end
+    cols   = (COL_ROAD, "#9ecae1", COL_RAIL)
+    names  = ("driving", "platform wait", "in train")
+    mk(title, M, yl; legend) = begin
+        q = plot(; title, ylabel = yl, ylims = (0, 1.25 * maximum(sum(M, dims = 2))), PLT_KW...,
+                   legend, legend_columns = 3)
+        cum = vec(sum(M, dims = 2))
+        for j in 3:-1:1                       # draw the stack top-down so lower layers overlay
+            bar!(q, 1:ns, cum; label = names[j], color = cols[j], bar_width = 0.6,
+                 xticks = (1:ns, shorts), xrotation = 12)
+            cum = cum .- M[:, j]
+        end
+        q
+    end
+    p1 = mk("(a) Travel time per capita per day", pc, "minutes / capita / day"; legend = :topright)
+    p2 = mk("(b) Travel time per trip",           pt, "minutes / trip";         legend = false)
+    plt = compose_row(p1, p2; figsize = (1500, 620))
+    savefig2(plt, "fig8f_time_budget", outdir)
+    return plt
+end
+
+"""
+    plot_class_person_hours(results, scen; outdir) -> Plots.Plot
+
+Figure 8g: people in the transport system at each hour (equivalently
+person-hours of travel per hour): (a) total, (b) in vehicles, (c) waiting on
+platforms, (d) on trains.
+"""
+function plot_class_person_hours(results, scen; outdir)
+    yl = "people [thousands]"
+    ps = [panel("(a) Total in the system"; ylabel = yl, legend = :topright),
+          panel("(b) In vehicles";          ylabel = yl, legend = false),
+          panel("(c) Waiting on platforms"; ylabel = yl, legend = false),
+          panel("(d) On trains";            ylabel = yl, legend = false)]
+    for sc in scen
+        r = results[sc.name];  tc = time_components(r.diag, r.p)
+        for (q, y) in zip(ps, (tc.drive .+ tc.wait .+ tc.ride, tc.drive, tc.wait, tc.ride))
+            series!(q, sc, r.diag.hod, y ./ 1e3)
+        end
+    end
+    headroom!(ps[1])
+    plt = compose(ps...)
+    savefig2(plt, "fig8g_person_hours", outdir)
+    return plt
+end
+
+"""
     plot_all2(results, scen; outdir) -> NamedTuple
 
-Build and save Figures 5–8; returns `(; welfare, mode_choice, choice, outcomes)`.
+Build and save Figures 5–8 and the travel-time figures 8b–8g; returns
+`(; welfare, mode_choice, choice, outcomes, travel_time, travel_time_modes,
+  travel_time_classes, delay, time_budget, person_hours)`.
 """
 function plot_all2(results, scen; outdir)
 return (; welfare     = plot_class_welfare(results, scen; outdir),
           mode_choice = plot_class_mode_choice(results, scen; outdir),
           choice      = plot_class_choice(results, scen; outdir),
-          outcomes = plot_class_outcomes(results, scen; outdir))
+          outcomes = plot_class_outcomes(results, scen; outdir),
+          travel_time = plot_class_travel_time(results, scen; outdir),
+          travel_time_modes   = plot_class_travel_time_modes(results, scen; outdir),
+          travel_time_classes = plot_class_travel_time_classes(results, scen; outdir),
+          delay               = plot_class_delay(results, scen; outdir),
+          time_budget         = plot_class_time_budget(results, scen; outdir),
+          person_hours        = plot_class_person_hours(results, scen; outdir))
 end

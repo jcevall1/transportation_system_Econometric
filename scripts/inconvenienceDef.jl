@@ -204,90 +204,47 @@ end
 # 2. The figure
 # -----------------------------------------------------------------------------
 """
-    inc_panel(S, k, sc) -> Plots.Plot
+    inc_panel(S, k, sc; ymax = nothing, legend = :topright, compact = false) -> (Plots.Plot, shortfall)
 
-One direction's demand curve against the scheduled seat capacity, with the
-region `{Dem > K}` shaded.
+One direction's rail demand against the scheduled seat capacity, with the
+region `{Dem > K}` shaded.  The shaded area is the inconvenience `I`
+[person-trips/day]: travellers who want to leave when every seat is taken, so
+they join the platform queue and wait for a later train.
 
-Construction notes:
+Only the essentials are drawn: demand, seat capacity K(t) and the shaded
+unmet demand, whose legend entry carries the value of `I`.  The band is plotted
+as `fillrange = min(Dem, K)`, so it has zero thickness wherever capacity meets
+demand and its area is exactly the integration domain of `shortfall`.
 
-* the band is drawn as `plot(hod, Dem; fillrange = min.(Dem, K))`.  Using the
-  **lower envelope** rather than `K` itself makes the band collapse to zero
-  thickness wherever capacity meets demand, so no masking or `NaN`-splicing is
-  needed and the shaded area is by construction exactly the integration domain;
-* realised boarding `B = min(κQ, K)` is drawn behind, in the direction's own
-  hue, for context: where it rides on `K` the service is capacity-bound, where
-  it falls below it the platform process is the binding constraint instead;
-* each window contributes dotted rules at its crossings `t0`, `t1` (drawn at
-  `t0 mod 24` when the window wraps midnight) and a dash-dot rule at the
-  centroid `tbar`, labelled in clock time with rotated text at the baseline,
-  where the background is clear;
-* the worst instant `tpk` is marked by a capped vertical segment spanning
-  `K(tpk)` to `Dem(tpk)`, whose length is the peak deficit `dpk`.  A marker
-  placed on the demand curve would be wrong: `argmax(Dem − K)` precedes
-  `argmax(Dem)`, because the gap is widest while the schedule is still ramping;
-* the annotation box carries `I`, the window, the peak deficit, the centroid
-  and the daily seat supply `∫K dt` against the daily demand `∫Dem dt` — the
-  surplus-yet-deficient comparison that motivates the metric.
+`compact = true` (used by the all-scenario figure) writes `I` in the panel corner
+and shows the legend only where `showlegend = true`.
 """
-function inc_panel(S, k::Int, sc)
-    dem = S.Dem[:, k];  cp = S.cap[:, k];  brd = S.B[:, k];  h = S.hod
+function inc_panel(S, k::Int, sc; ymax = nothing, legend = :topright, compact = false,
+                   showlegend = false)
+    dem = S.Dem[:, k];  cp = S.cap[:, k];  h = S.hod
     lo  = min.(dem, cp)                                    # lower envelope
     R   = shortfall(h, dem, cp)                            # demand vs CAPACITY
-    ym  = 1.18 * maximum(dem)
-    col = k == 1 ? sc.color : COL_LIGHT
+    ym  = ymax === nothing ? 1.30 * maximum(dem) : ymax
+    col = (k == 1 || compact) ? sc.color : COL_LIGHT      # compact: one colour per scenario
     tag = k == 1 ? "1→2" : "2→1"
 
-    q = panel("$(sc.label): rail demand above seat capacity, $tag";
-              ylabel = "people / h", ylims = (0, ym), xticks = 0:2:24,
-              legend = :topright)
+    ttl = compact ? "$(sc.short), $tag" : "$(sc.label): rail $tag"
+    q = panel(ttl; ylabel = "people / h", ylims = (0, ym), xticks = 0:4:24,
+              legend = compact ? (showlegend ? :right : false) : legend)
 
-    # --- the metric: the region {Dem > K} -----------------------------------
-    plot!(q, h, dem; fillrange = lo, fillalpha = 0.33, fillcolor = col,
+    plot!(q, h, dem; fillrange = lo, fillalpha = 0.35, fillcolor = col,
           lw = 0, linealpha = 0,
-          label = @sprintf("demand above capacity   I = %.0f trips/day", R.area))
-    # --- the curves ----------------------------------------------------------
-    plot!(q, h, dem; color = :gray35, lw = 2.0, label = "demand  $tag")
-    plot!(q, h, cp;  color = :black,  lw = 1.8, ls = :dash, label = "seat capacity K(t)")
-    plot!(q, h, brd; color = col,     lw = 1.8, alpha = 0.85, label = "boarding  $tag")
+          label = compact ? "unmet demand" :
+                  @sprintf("unmet demand (waits in queue), I = %s trips/day",
+                           replace(@sprintf("%.0f", R.area), r"(?<=\d)(?=(\d{3})+$)" => ",")))
+    plot!(q, h, dem; color = :gray35, lw = 2.4, label = "demand")
+    plot!(q, h, cp;  color = :black,  lw = 2.0, ls = :dash, label = "seat capacity")
 
-    # --- the support: crossings, worst instant, centroid --------------------
-    for w in R.win
-        t0d = mod(w.t0, T_DAY);  tbd = mod(w.tbar, T_DAY);  tpd = mod(w.tpk, T_DAY)
-        vline!(q, [t0d, w.t1]; color = :gray25, lw = 1.1, ls = :dot,   label = "")
-        vline!(q, [tbd];       color = col,     lw = 1.4, ls = :dashdot, label = "")
-
-        kk = argmin(abs.(h .- tpd))
-        plot!(q, [tpd, tpd], [cp[kk], dem[kk]]; color = :black, lw = 1.8, label = "")
-        scatter!(q, [tpd, tpd], [cp[kk], dem[kk]]; m = :hline, ms = 6,
-                 color = :black, markerstrokewidth = 1.4, label = "")
-        # thrown toward the emptier half, and held below the legend band
-        hal, dx = tpd ≤ 12.0 ? (:left, 0.25) : (:right, -0.25)
-        annotate!(q, tpd + dx, min(dem[kk], 0.73 * ym),
-                  text(@sprintf("max %.0f people/h\n@ %s", w.dpk, hhmm(w.tpk)),
-                       7, :black, hal))
-
-        for (xv, lb, cc) in ((t0d, "t₀ = " * hhmm(w.t0),   :gray25),
-                             (w.t1, "t₁ = " * hhmm(w.t1),   :gray25),
-                             (tbd,  "t̄ = "  * hhmm(w.tbar), col))
-            # anchored at the baseline and growing upward: the band interior is
-            # shaded, so text placed mid-height would sit on top of the fill
-            annotate!(q, xv + 0.22, 0.02 * ym, text(lb, 10, cc, :left, rotation = 90))
-        end
-    end
-
-    # --- numeric summary box --------------------------------------------------
-    if !isempty(R.win)
-        w  = R.win[argmax([ww.area for ww in R.win])]
-        sk = trapz(h, cp)                                # seats scheduled / day
-        sd = trapz(h, dem)                               # trips demanded / day
-        txt = @sprintf("I = ∫[Dem − K]₊ dt = %.0f trips/day\n[t₀, t₁] = [%s, %s]   (Δ = %s)\npeak deficit %.0f people/h at %s\ncentroid t̄ = %s\nseats %.0f/day vs demand %.0f/day  (%.0f%%)",
-                       R.area, hhmm(w.t0), hhmm(w.t1), hmdur(w.dur),
-                       w.dpk, hhmm(w.tpk), hhmm(w.tbar), sk, sd, 100 * sk / sd)
-        # keep the box clear of the peak: right of it in the morning direction,
-        # left of it in the evening direction
-        xa, ya, ha = k == 1 ? (23.5, 0.45 * ym, :right) : (0.5, 0.78 * ym, :left)
-        annotate!(q, xa, ya, text(txt, 10, :gray20, ha))
+    if compact
+        xa, ha = k == 1 ? (23.5, :right) : (0.5, :left)
+        annotate!(q, xa, 0.93 * ym,
+                  text(@sprintf("I = %s", replace(@sprintf("%.0f", R.area), r"(?<=\d)(?=(\d{3})+$)" => ",")),
+                       12, :gray20, ha))
     end
     return q, R
 end
@@ -298,7 +255,7 @@ end
 
 Build and save the **two** single-direction inconvenience figures for the
 scenario keyed `name` (the corresponding panel of `fig4_rail_performance` split
-into its two directions and annotated with the capacity-deficit metric):
+into its two directions, reduced to demand, seat capacity and the shaded unmet demand):
 
 * `outdir/fig_<name>_rail_12.{png,pdf}` — rail 1 → 2 (morning peak)
 * `outdir/fig_<name>_rail_21.{png,pdf}` — rail 2 → 1 (evening peak)
@@ -318,7 +275,7 @@ function plot_inconvenience(results, scen; name = "transit", outdir = OUTDIR,
     p12, R12 = inc_panel(S, 1, sc)
     p21, R21 = inc_panel(S, 2, sc)
     for (q, stem) in ((p12, "fig_$(name)_rail_12"), (p21, "fig_$(name)_rail_21"))
-        plot!(q; size = (900, 560), margin = 5Plots.mm, dpi = 200)
+        plot!(q; size = (1000, 600), margin = 5Plots.mm, dpi = 200)
         savefig2(q, stem, outdir)
     end
 
@@ -341,4 +298,112 @@ function plot_inconvenience(results, scen; name = "transit", outdir = OUTDIR,
     end
     println()
     return (; p12, p21, R12, R21, S)
+end
+
+"""
+    plot_inconvenience_scenarios(scen; outdir = OUTDIR, dt = 0.005, alg = Tsit5())
+        -> NamedTuple
+
+Inconvenience degree for every scenario on one figure: rows are the directions
+(1→2, 2→1), columns the scenarios, each panel showing rail demand, seat capacity
+and the shaded unmet demand with its value `I` [person-trips/day].  The y-axis
+is shared along a row so the panel sizes are comparable across scenarios.
+Saved as `outdir/fig_inconvenience_scenarios.{png,pdf}`; returns
+`(; plt, I)` with `I[name] = (I12, I21)`.
+"""
+function plot_inconvenience_scenarios(scen; outdir = OUTDIR, dt = 0.005, alg = Tsit5())
+    mkpath(outdir)
+    S = Dict(sc.name => rail_series(merge(base_params(), sc.ovr); dt, alg) for sc in scen)
+    ymax = [1.12 * maximum(maximum(S[sc.name].Dem[:, k]) for sc in scen) for k in 1:2]
+    ps = Any[];  I = Dict{String, NTuple{2, Float64}}()
+    jleg = argmin([maximum(S[sc.name].Dem) for sc in scen])     # emptiest panel hosts the legend
+    for k in 1:2, (j, sc) in enumerate(scen)
+        q, R = inc_panel(S[sc.name], k, sc; ymax = ymax[k], compact = true,
+                         showlegend = (k == 1 && j == jleg))
+        j > 1 && plot!(q; ylabel = "")                       # one y-label per row
+        push!(ps, q)
+        I[sc.name] = k == 1 ? (R.area, get(I, sc.name, (0.0, 0.0))[2]) :
+                              (get(I, sc.name, (0.0, 0.0))[1], R.area)
+    end
+    plt = plot(ps...; layout = (2, length(scen)), size = (520 * length(scen), 900),
+               left_margin = 14Plots.mm, bottom_margin = 8Plots.mm,
+               top_margin = 3Plots.mm, right_margin = 4Plots.mm, dpi = 180)
+    savefig2(plt, "fig_inconvenience_scenarios", outdir)
+    return (; plt, I)
+end
+
+"""
+    plot_inconvenience_concept(scen; name = "transit", k = 2, outdir = OUTDIR,
+                               dt = 0.005, alg = Tsit5()) -> NamedTuple
+
+Explanatory figure for the inconvenience degree, one scenario and one direction.
+It shows rail demand against scheduled seat capacity and annotates every
+quantity of `shortfall`:
+
+* the shaded area is `I = ∫[Dem − K]₊ dt` [person-trips/day], the travellers who
+  want to leave when no seat is free and wait for a later train;
+* `t₀`, `t₁`: the two instants at which demand crosses the seat capacity
+  (dotted rules, marked on the capacity curve);
+* `Δ = t₁ − t₀`: the length of the window (arrow below the axis);
+* the vertical bracket at the worst instant: the maximum deficit [people/h].
+
+Saved as `outdir/fig_inconvenience_concept.{png,pdf}`; returns `(; plt, R, S)`.
+"""
+function plot_inconvenience_concept(scen; name = "transit", k = 2, outdir = OUTDIR,
+                                    dt = 0.005, alg = Tsit5())
+    mkpath(outdir)
+    sc  = scen[findfirst(s -> s.name == name, scen)]
+    S   = rail_series(merge(base_params(), sc.ovr); dt, alg)
+    h   = S.hod;  dem = S.Dem[:, k];  cp = S.cap[:, k]
+    R   = shortfall(h, dem, cp)
+    w   = R.win[argmax([ww.area for ww in R.win])]
+    col = sc.color;  tag = k == 1 ? "1→2" : "2→1"
+    ym  = 1.55 * maximum(dem);  y0 = -0.14 * ym
+    at(t) = cp[argmin(abs.(h .- mod(t, T_DAY)))]                  # K at a given hour
+    fmt(x) = replace(@sprintf("%.0f", x), r"(?<=\d)(?=(\d{3})+$)" => ",")
+
+    q = panel("$(sc.label): inconvenience degree, rail $tag";
+              ylabel = "people / h", ylims = (y0, ym),
+              yticks = (0:5000:15000, ["0", "5,000", "10,000", "15,000"]),
+              xticks = 0:2:24, legend = :topright)
+
+    plot!(q, h, dem; fillrange = min.(dem, cp), fillalpha = 0.35, fillcolor = col,
+          lw = 0, linealpha = 0,
+          label = "unmet demand:  I = $(fmt(R.area)) trips/day")
+    plot!(q, h, dem; color = :gray35, lw = 2.4, label = "demand")
+    plot!(q, h, cp;  color = :black,  lw = 2.0, ls = :dash, label = "seat capacity")
+
+    # --- the two crossings and the window ---------------------------------------
+    ya = -0.05 * ym                                              # window arrow level
+    for t in (w.t0, w.t1)
+        td = mod(t, T_DAY)
+        plot!(q, [td, td], [ya, 0.42 * ym]; color = :gray25, lw = 1.1, ls = :dot, label = "")
+        scatter!(q, [td], [at(t)]; color = :black, ms = 6, label = "")
+    end
+    plot!(q, [mod(w.t0, T_DAY), w.t1], [ya, ya]; color = :gray25, lw = 1.6,
+          arrow = (:closed, :both), label = "")
+    annotate!(q, (mod(w.t0, T_DAY) + w.t1) / 2, -0.105 * ym,
+              text("window Δ = $(hmdur(w.dur))", 11, :gray20, :center))
+    annotate!(q, mod(w.t0, T_DAY) - 0.2, 0.42 * ym,
+              text("t₀ = $(hhmm(w.t0))\ndemand exceeds\nseat capacity", 11, :gray20, :right))
+    annotate!(q, w.t1 + 0.2, 0.42 * ym,
+              text("t₁ = $(hhmm(w.t1))\nseats catch up\nwith demand", 11, :gray20, :left))
+
+    # --- the maximum deficit -----------------------------------------------------
+    tp = mod(w.tpk, T_DAY);  kk = argmin(abs.(h .- tp))
+    plot!(q, [tp, tp], [cp[kk], dem[kk]]; color = :black, lw = 2.0, label = "")
+    scatter!(q, [tp, tp], [cp[kk], dem[kk]]; m = :hline, ms = 7, color = :black,
+             markerstrokewidth = 1.6, label = "")
+    annotate!(q, tp - 0.3, 0.77 * ym,
+              text("max deficit\n$(fmt(w.dpk)) people/h\nat $(hhmm(w.tpk))", 11, :black, :right))
+
+    # --- definition ------------------------------------------------------------------
+    annotate!(q, 0.4, 0.80 * ym,
+              text("Inconvenience degree I\n\nSeats are scheduled in advance.\nWhen demand exceeds seat capacity,\nthe extra travellers cannot board\nand queue for a later train.\n\nI = ∫ [Dem − K]₊ dt  =  shaded area",
+                   11, :gray15, :left, :top))
+
+    plot!(q; size = (1150, 700), left_margin = 6Plots.mm, bottom_margin = 5Plots.mm,
+          right_margin = 4Plots.mm, dpi = 200)
+    savefig2(q, "fig_inconvenience_concept", outdir)
+    return (; plt = q, R, S)
 end

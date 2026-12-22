@@ -40,7 +40,7 @@ const OUTDIR = joinpath(ROOT, "results")           # generated artifacts (git-ig
 #   baseline   — road-favouring weekday commute (reference)
 #   transit    — rail-capacity investment shifting commuters off the road
 #   disruption — rail service cut with demand explicitly reallocated to the road
-#   demandmgmt — congestion pricing (α = 2, self-limiting regime), peak spreading
+#   demandmgmt — congestion pricing (α = (2, 4) vs baseline (3, 5); self-limiting regime α > 1), peak spreading
 #                (m 8→4, amplitude rescaled to hold daily trips) and carpooling as in baseline (θ↑)
 const SCENARIOS = [
     (name = "baseline",   label = "Baseline commute",  short = "Baseline",
