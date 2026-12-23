@@ -8,7 +8,7 @@
 #
 #  Metric
 #  ------
-#      I_k = ∫_T [ Dem_k(t) − K_k(t) ]_+ dt            [person-trips / day]
+#      I_k = ∫_T [ Dem_k(t) − K_k(t) ]_+ dt            [people (per day)]
 #
 #  where K_k(t) = n_k(t) K*_k / M is the SCHEDULED SEAT CAPACITY.  The metric is
 #  therefore a property of the timetable against the demand it faces: the trips
@@ -92,7 +92,7 @@ is agnostic and will measure demand against any reference curve.
 | `t0`   | opening crossing, `g(t0⁻) ≤ 0 < g(t0⁺)`                      |
 | `t1`   | closing crossing, `g(t1⁻) > 0 ≥ g(t1⁺)`                      |
 | `dur`  | `t1 − t0`, duration of unmet demand [h]                      |
-| `area` | `∫_{t0}^{t1} g dt`, trips deferred inside this window         |
+| `area` | `∫_{t0}^{t1} g dt`, people deferred inside this window         |
 | `tpk`  | `argmax g`, the instant of worst service                      |
 | `dpk`  | `max g`, the worst instantaneous shortfall [people/h]         |
 | `tbar` | `∫ t g dt / ∫ g dt`, the centroid of the shortfall            |
@@ -208,7 +208,7 @@ end
 
 One direction's rail demand against the scheduled seat capacity, with the
 region `{Dem > K}` shaded.  The shaded area is the inconvenience `I`
-[person-trips/day]: travellers who want to leave when every seat is taken, so
+[number of people per day]: travellers who want to leave when every seat is taken, so
 they join the platform queue and wait for a later train.
 
 Only the essentials are drawn: demand, seat capacity K(t) and the shaded
@@ -235,7 +235,7 @@ function inc_panel(S, k::Int, sc; ymax = nothing, legend = :topright, compact = 
     plot!(q, h, dem; fillrange = lo, fillalpha = 0.35, fillcolor = col,
           lw = 0, linealpha = 0,
           label = compact ? "unmet demand" :
-                  @sprintf("unmet demand (waits in queue), I = %s trips/day",
+                  @sprintf("unmet demand (waits in queue), I = %s people",
                            replace(@sprintf("%.0f", R.area), r"(?<=\d)(?=(\d{3})+$)" => ",")))
     plot!(q, h, dem; color = :gray35, lw = 2.4, label = "demand")
     plot!(q, h, cp;  color = :black,  lw = 2.0, ls = :dash, label = "seat capacity")
@@ -281,7 +281,7 @@ function plot_inconvenience(results, scen; name = "transit", outdir = OUTDIR,
 
     # --- console table ---------------------------------------------------------
     @printf("\n  %-6s %12s %8s %8s %9s %8s %8s %12s %10s %8s\n",
-            "dir", "I[trips]", "t0", "t1", "dur", "tpk", "tbar",
+            "dir", "I[people]", "t0", "t1", "dur", "tpk", "tbar",
             "peak[ppl/h]", "seats/day", "seats/dem")
     for (tag, R, k) in (("1→2", R12, 1), ("2→1", R21, 2))
         sk = trapz(S.hod, S.cap[:, k])                   # scheduled seats / day
@@ -306,7 +306,7 @@ end
 
 Inconvenience degree for every scenario on one figure: rows are the directions
 (1→2, 2→1), columns the scenarios, each panel showing rail demand, seat capacity
-and the shaded unmet demand with its value `I` [person-trips/day].  The y-axis
+and the shaded unmet demand with its value `I` [number of people].  The y-axis
 is shared along a row so the panel sizes are comparable across scenarios.
 Saved as `outdir/fig_inconvenience_scenarios.{png,pdf}`; returns
 `(; plt, I)` with `I[name] = (I12, I21)`.
@@ -333,14 +333,15 @@ function plot_inconvenience_scenarios(scen; outdir = OUTDIR, dt = 0.005, alg = T
 end
 
 """
-    plot_inconvenience_concept(scen; name = "transit", k = 2, outdir = OUTDIR,
+    plot_inconvenience_concept(scen; name = "baseline", k = 2, outdir = OUTDIR,
                                dt = 0.005, alg = Tsit5()) -> NamedTuple
 
-Explanatory figure for the inconvenience degree, one scenario and one direction.
+Explanatory figure for the inconvenience degree, one direction (default: baseline
+parameters, patch 2→1). The title deliberately does not name the scenario.
 It shows rail demand against scheduled seat capacity and annotates every
 quantity of `shortfall`:
 
-* the shaded area is `I = ∫[Dem − K]₊ dt` [person-trips/day], the travellers who
+* the shaded area is `I = ∫[Dem − K]₊ dt` [number of people per day], the travellers who
   want to leave when no seat is free and wait for a later train;
 * `t₀`, `t₁`: the two instants at which demand crosses the seat capacity
   (dotted rules, marked on the capacity curve);
@@ -349,7 +350,7 @@ quantity of `shortfall`:
 
 Saved as `outdir/fig_inconvenience_concept.{png,pdf}`; returns `(; plt, R, S)`.
 """
-function plot_inconvenience_concept(scen; name = "transit", k = 2, outdir = OUTDIR,
+function plot_inconvenience_concept(scen; name = "baseline", k = 2, outdir = OUTDIR,
                                     dt = 0.005, alg = Tsit5())
     mkpath(outdir)
     sc  = scen[findfirst(s -> s.name == name, scen)]
@@ -362,14 +363,16 @@ function plot_inconvenience_concept(scen; name = "transit", k = 2, outdir = OUTD
     at(t) = cp[argmin(abs.(h .- mod(t, T_DAY)))]                  # K at a given hour
     fmt(x) = replace(@sprintf("%.0f", x), r"(?<=\d)(?=(\d{3})+$)" => ",")
 
-    q = panel("$(sc.label): inconvenience degree, rail $tag";
+    ystep = ym > 12_000 ? 5000 : 2500
+    yt    = collect(0:ystep:floor(Int, ym))
+    q = panel("Inconvenience degree, rail $tag";
               ylabel = "people / h", ylims = (y0, ym),
-              yticks = (0:5000:15000, ["0", "5,000", "10,000", "15,000"]),
+              yticks = (yt, fmt.(yt)),
               xticks = 0:2:24, legend = :topright)
 
     plot!(q, h, dem; fillrange = min.(dem, cp), fillalpha = 0.35, fillcolor = col,
           lw = 0, linealpha = 0,
-          label = "unmet demand:  I = $(fmt(R.area)) trips/day")
+          label = "unmet demand:  I = $(fmt(R.area)) people")
     plot!(q, h, dem; color = :gray35, lw = 2.4, label = "demand")
     plot!(q, h, cp;  color = :black,  lw = 2.0, ls = :dash, label = "seat capacity")
 
@@ -399,7 +402,7 @@ function plot_inconvenience_concept(scen; name = "transit", k = 2, outdir = OUTD
 
     # --- definition ------------------------------------------------------------------
     annotate!(q, 0.4, 0.80 * ym,
-              text("Inconvenience degree I\n\nSeats are scheduled in advance.\nWhen demand exceeds seat capacity,\nthe extra travellers cannot board\nand queue for a later train.\n\nI = ∫ [Dem − K]₊ dt  =  shaded area",
+              text("Inconvenience degree I\n\nSeats are scheduled in advance.\nWhen demand exceeds seat capacity,\nthe extra travellers cannot board\nand queue for a later train.\n\nI = ∫ [Dem − K]₊ dt  =  shaded area\n= number of people who wait",
                    11, :gray15, :left, :top))
 
     plot!(q; size = (1150, 700), left_margin = 6Plots.mm, bottom_margin = 5Plots.mm,

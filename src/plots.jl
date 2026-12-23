@@ -1,8 +1,8 @@
 # =============================================================================
 #  plots.jl — publication figures for the two-patch traffic model (Plots.jl/GR)
 #  ---------------------------------------------------------------------------
-#  Shared style (`PLT_KW`), the panel / series / layout helpers and the six
-#  2 × 2 composite figures.  Every builder takes `(results, scen; outdir)` and
+#  Shared style (`PLT_KW`), the panel / series / layout helpers and the
+#  composite figures.  Every builder takes `(results, scen; outdir)` and
 #  returns the composed `Plots.Plot` after saving PNG + PDF into `outdir`.
 #  Scenario colour and line style come from the scenario NamedTuple fields
 #  `sc.color` and `sc.ls` (see scenarios.jl).
@@ -19,6 +19,10 @@ gr()
 
 const PLT_KW   = (titlefontsize = 16, guidefontsize = 14, tickfontsize = 12, legendfontsize = 11,
                   framestyle = :box, grid = true, gridalpha = 0.25)
+# Large style for wide figures that LaTeX scales down (PDF page = canvas px in pt, so a
+# 2000-px-wide figure at 6.5 in is scaled by ~0.23): fonts and lines are enlarged to match.
+const BIG_KW = (titlefontsize = 28, guidefontsize = 19, tickfontsize = 24, legendfontsize = 22)
+const BIG_LW = 4.0
 const COL_ROAD = "#7f7f7f"
 const COL_RAIL = "#ff7f0e"
 
@@ -55,14 +59,25 @@ function compose(p1, p2, p3, p4; figsize = (1250, 880))
 end
 
 """
+    compose_grid(ps...; ncol = 2, figsize = (625 * ncol, 440 * cld(length(ps), ncol)))
+
+Assemble the panels `ps` row by row in a grid with `ncol` columns, with the same
+margins and `dpi` as `compose`.
+"""
+function compose_grid(ps...; ncol = 2, figsize = (625 * ncol, 440 * cld(length(ps), ncol)))
+    return plot(ps...; layout = (cld(length(ps), ncol), ncol), size = figsize,
+                margin = 5Plots.mm, dpi = 180)
+end
+
+"""
     compose_row(ps...; figsize = (650 * length(ps), 620)) -> Plots.Plot
 
 Assemble the panels `ps` in a single row (`1 × length(ps)`).
 """
-function compose_row(ps...; figsize = (650 * length(ps), 620))
+function compose_row(ps...; figsize = (650 * length(ps), 620), kw...)
     return plot(ps...; layout = (1, length(ps)), size = figsize,
                 left_margin = 12Plots.mm, bottom_margin = 12Plots.mm,
-                top_margin = 4Plots.mm, right_margin = 6Plots.mm, dpi = 180)
+                top_margin = 4Plots.mm, right_margin = 6Plots.mm, dpi = 180, kw...)
 end
 
 """
@@ -82,22 +97,29 @@ end
 """
     plot_occupancy(results, scen; outdir) -> Plots.Plot
 
-Figure 2: patch populations X₁, X₂ and corridor densities C₁₂, C₂₁ over the
-analysis day for every scenario.
+Figure 2: patch populations X₁, X₂ (a, b), the public-transport population of each
+direction (c, d) and the corridor vehicle densities C₁₂, C₂₁ (e, f) over the
+analysis day for every scenario. The public-transport population is the people
+waiting on the platform plus the people on the train, Q + T, as a fraction of the
+total population.
 """
 function plot_occupancy(results, scen; outdir)
     p1 = panel("(a) Residential patch population X₁";  ylabel = "fraction of population", legend = :topright)
     p2 = panel("(b) Commercial patch population X₂";   ylabel = "fraction of population", legend = false)
-    p3 = panel("(c) Corridor 1→2 vehicle density C₁₂"; ylabel = "fraction of fleet",      legend = false)
-    p4 = panel("(d) Corridor 2→1 vehicle density C₂₁"; ylabel = "fraction of fleet",      legend = false)
+    p3 = panel("(c) Rail users 1→2 (queue + train)";   ylabel = "fraction of population", legend = false)
+    p4 = panel("(d) Rail users 2→1 (queue + train)";   ylabel = "fraction of population", legend = false)
+    p5 = panel("(e) Corridor 1→2 vehicle density C₁₂"; ylabel = "fraction of fleet",      legend = false)
+    p6 = panel("(f) Corridor 2→1 vehicle density C₂₁"; ylabel = "fraction of fleet",      legend = false)
     for sc in scen
         d = results[sc.name].diag
         series!(p1, sc, d.hod, d.X[:, 1])
         series!(p2, sc, d.hod, d.X[:, 2])
-        series!(p3, sc, d.hod, d.C[:, 1])
-        series!(p4, sc, d.hod, d.C[:, 2])
+        series!(p3, sc, d.hod, d.Q[:, 1] .+ d.T[:, 1])
+        series!(p4, sc, d.hod, d.Q[:, 2] .+ d.T[:, 2])
+        series!(p5, sc, d.hod, d.C[:, 1])
+        series!(p6, sc, d.hod, d.C[:, 2])
     end
-    plt = compose(p1, p2, p3, p4)
+    plt = compose_grid(p1, p2, p3, p4, p5, p6; ncol = 2, figsize = (1250, 1320))
     savefig2(plt, "fig2_occupancy", outdir)
     return plt
 end
@@ -110,20 +132,31 @@ Figure 3: corridor speeds against the free-flow limit, (a) 1→2 and (b) 2→1, 
 totals by mode now live in `plot_mode_shares_co2` (fig1b).
 """
 function plot_speed_emissions(results, scen; outdir)
-    p1 = panel("(a) Mean speed, corridor 1→2"; ylabel = "mi/h", legend = :bottomright)
-    p2 = panel("(b) Mean speed, corridor 2→1"; ylabel = "mi/h", legend = false)
-    p3 = panel("(c) Road CO₂ emission rate"; ylabel = "kg CO₂ / h",
-               yscale = :log10, legend = false)
+    p1 = panel("(a) Mean speed, corridor 1→2"; ylabel = "mi/h", ylims = (55, 80), yticks = 55:5:80,
+               legend = false, BIG_KW...)
+    p2 = panel("(b) Mean speed, corridor 2→1"; ylabel = "mi/h", ylims = (55, 80), yticks = 55:5:80,
+               legend = false, BIG_KW...)
+    p3 = panel("(c) Road CO₂ rate"; ylabel = "kg CO₂ / h", yscale = :log10, legend = false, BIG_KW...)
     for sc in scen
         d = results[sc.name].diag
-        series!(p1, sc, d.hod, d.V[:, 1])
-        series!(p2, sc, d.hod, d.V[:, 2])
-        series!(p3, sc, d.hod, d.Ertot)
+        series!(p1, sc, d.hod, d.V[:, 1]; lw = BIG_LW)
+        series!(p2, sc, d.hod, d.V[:, 2]; lw = BIG_LW)
+        series!(p3, sc, d.hod, d.Ertot;   lw = BIG_LW)
     end
     Vf = results[scen[1].name].p.Vf
-    hline!(p1, [Vf[1]]; ls = :dash, color = :gray, lw = 1.2, label = "free-flow speed")
-    hline!(p2, [Vf[2]]; ls = :dash, color = :gray, lw = 1.2, label = "")
-    plt = compose_row(p1, p2, p3; figsize = (2000, 620))
+    hline!(p1, [Vf[1]]; ls = :dash, color = :gray, lw = 0.6 * BIG_LW, label = "")
+    hline!(p2, [Vf[2]]; ls = :dash, color = :gray, lw = 0.6 * BIG_LW, label = "")
+    # one shared legend row below the panels (dummy series, clipped out of the frame)
+    leg = plot(; framestyle = :none, grid = false, xlims = (1, 2), ylims = (1, 2),
+               legend = :top, legend_columns = 3,
+               foreground_color_legend = nothing, legendfontsize = BIG_KW.legendfontsize)
+    for sc in scen
+        plot!(leg, [0.0], [0.0]; label = sc.label, color = sc.color, ls = sc.ls, lw = BIG_LW)
+    end
+    plot!(leg, [0.0], [0.0]; label = "free-flow speed", color = :gray, ls = :dash, lw = 0.6 * BIG_LW)
+    plt = plot(p1, p2, p3, leg; layout = @layout([a b c; d{0.2h}]), size = (2000, 860),
+               left_margin = 18Plots.mm, bottom_margin = 14Plots.mm,
+               top_margin = 6Plots.mm, right_margin = 8Plots.mm, dpi = 180)
     savefig2(plt, "fig3_speed_emissions", outdir)
     return plt
 end
@@ -217,7 +250,7 @@ function plot_rail(results, scen; outdir)
         plot!(q, d.hod, d.cap[:, 1] .* M; label = "seat capacity (both)", color = c, lw = 1.4, ls = :dash)
         q
     end
-    plt = compose(panels...)
+    plt = compose_row(panels...; figsize = (2000, 620))      # one panel per scenario
     savefig2(plt, "fig4_rail_performance", outdir)
     return plt
 end
@@ -226,9 +259,7 @@ end
     plot_forcing(results, scen; outdir) -> Plots.Plot
 
 Figure 1: scenario forcing. Top row: road trip-generation rate γroad(u,v) for
-(a) patch 1→2 (morning-peaked) and (b) patch 2→1 (evening-peaked); the
-demand-management profile is lower and wider than the baseline with a similar
-daily integral. Bottom row: scheduled train frequency n(u,v) for (c) patch 1→2
+(a) patch 1→2 (morning-peaked) and (b) patch 2→1 (evening-peaked). Bottom row: scheduled train frequency n(u,v) for (c) patch 1→2
 and (d) patch 2→1. The mode-eligible shares ρ are no longer drawn here; the
 conservation check is reported in `model_report.txt` and in the `drift_*`
 columns of `scenario_comparison.csv`.

@@ -70,32 +70,45 @@ stay, with shares $`\rho^{\mathrm{train}} + \rho^{\mathrm{road}} + \rho^{\mathrm
 
 ### 2.1 Inconvenience metric (unmet rail demand)
  
-`src/inconvenience.jl` adds a service-quality observable built from the demand and
-boarding fluxes above. Like the emission observables of §2.8–2.9 it is a
+`scripts/inconvenienceDef.jl` adds a service-quality observable built from the rail demand
+and the **scheduled seat capacity**. Like the emission observables of §2.8–2.9 it is a
 **post-processing map on the state**: it changes no dynamics and introduces no new
 parameters. For direction $`k`$ (1: patch 1→2, 2: patch 2→1), over one post-transient
 day $`T`$,
- 
+
 $$
-I_k \;=\; \int_T \bigl[\,\mathrm{Dem}_k(t) - \mathrm{B}_k(t)\,\bigr]_{+}\,dt
-\qquad [\text{person-trips/day}].
+I_k \;=\; \int_T \bigl[\,\mathrm{Dem}_k(t) - K_k(t)\,\bigr]_{+}\,dt
+\qquad [\text{people per day}], \qquad K_k(t) = \frac{n_k(t)\,K^{*}_k}{M},
 $$
- 
-Since $`\dot Q_k = \mathrm{Dem}_k - \mathrm{B}_k`$, the integral is exactly the **total
-rise of the station queue** over the day: the cumulative number of travellers who wanted
-a train and did not get one at the moment they wanted it.
- 
-> $`I`$ **measures deferral, not loss.** The queue drains later in the day, so in every
-> scenario the realised daily service ratio $`\int \mathrm{B}\,dt / \int \mathrm{Dem}\,dt`$
-> is at or very near 100 %: nobody is permanently denied a trip, they are displaced in
-> time. Each panel therefore also reports the time-denominated companion
-> $`\int Q\,dt`$ (person-hours queued) and the Little's-law mean wait
-> $`\overline{W}_q = \int Q\,dt / \int \mathrm{B}\,dt`$. A *loss* metric would require an
+
+where $`\mathrm{Dem}_k(t)`$ and $`K_k(t)`$ are **rates** (people per hour; $`K_k`$ is the number of
+seats per hour the timetable offers). The integral of a rate over time is a count, so $`I_k`$ is a
+**number of people** (over one day), not a rate. $`I_k`$ counts the
+travellers who want to leave at an hour when every seat is already taken: they cannot
+board when they want, join the platform queue and wait for a later train. It is therefore a
+**supply-planning quantity** (timetable against the demand it faces). It uses neither the
+boarding rate $`\kappa`$, nor the queue, nor the realised boarding
+$`\mathrm{B}_k = \min(\kappa Q_k, K_k)`$.
+
+> $`\int[\mathrm{Dem}-K]_+ \ne \int\mathrm{Dem} - \int K`$: the positive part discards the
+> off-peak hours in which seats go unused, and seats offered at 11:00 cannot carry a
+> traveller who wants to leave at 05:38. A corridor can run a daily seat surplus and still
+> show a large $`I`$ (transit-oriented: seats are 122–123 % of daily demand, yet
+> $`I = 27\,000`$–$`32\,000`$ people/day).
+
+> $`I`$ **measures deferral, not loss.** The queue drains later in the day, so nobody is
+> permanently denied a trip: they are displaced in time. A *loss* metric would require an
 > abandonment term in $`\dot Q`$; as the model stands, $`I`$ is to be read as
-> "person-trips displaced in time".
- 
-**Support of the shortfall.** `shortfall(h, dem, brd)` decomposes
-$`g(t) = \mathrm{Dem}(t) - \mathrm{B}(t)`$ into its maximal positive components and returns,
+> "people displaced in time". The time-denominated companions $`\int Q\,dt`$ and the
+> Little's-law mean wait $`\overline{W}_q = \int Q\,dt / \int \mathrm{B}\,dt`$ remain in
+> `diagnostics`, but in the **single-class** model the platform queue does not clear within
+> the day for most scenarios (`model_report.txt`: mean waits of several hours), so they
+> should not be read as realistic waiting times. The two-class model (§2.11), where mode
+> choice responds to the wait, gives maximum waits of 25–127 min (`class_report.txt`).
+
+**Support of the shortfall.** `shortfall(h, dem, ref)` decomposes
+$`g(t) = \mathrm{Dem}(t) - K(t)`$ (`ref` is the seat capacity) into its maximal positive
+components and returns,
 per window:
  
 | field | meaning |
@@ -103,7 +116,7 @@ per window:
 | `t0` | opening crossing, $`g(t_0^-) \le 0 < g(t_0^+)`$ |
 | `t1` | closing crossing, $`g(t_1^-) > 0 \ge g(t_1^+)`$ |
 | `dur` | $`t_1 - t_0`$, duration of unmet demand [h] |
-| `area` | $`\int_{t_0}^{t_1} g\,dt`$, trips deferred inside this window |
+| `area` | $`\int_{t_0}^{t_1} g\,dt`$, people deferred inside this window |
 | `tpk` | $`\arg\max g`$, the instant of worst service |
 | `dpk` | $`\max g`$, the worst instantaneous shortfall [people/h] |
 | `tbar` | $`\int t\,g\,dt / \int g\,dt`$, the centroid of the shortfall |
@@ -120,9 +133,9 @@ change.
 **Midnight wrap.** The analysis day is one period of a 24-h limit cycle, so a component
 touching both ends of the grid is a single window crossing midnight, not two. Such a pair
 is merged, its area and first moment summed, and $`t_0`$ reported on the previous day
-(plotted at $`t_0 \bmod 24`$). Without the merge the 1→2 window of the transit-oriented
-scenario would be split into [00:00, 07:28] and [22:45, 24:00], under-reporting its
-duration by 1 h 15 m and misplacing the centroid.
+(plotted at $`t_0 \bmod 24`$). Without the merge a wrapping window would be split in two,
+under-reporting its duration and misplacing the centroid. (With the current parameters no
+scenario wraps: all windows lie inside the day.)
  
 **Implementation note.** `rail_series` re-integrates the parameter set with
 `saveat = 0.005` h (18 s) rather than reusing the stored solution. The production run uses
@@ -263,19 +276,19 @@ All scenarios share the structural equations, the population, the fleet, the ini
 condition, corridor lengths and speed limits; they differ only in the parameters below
 (`scripts/scenarios.jl`, overrides merged into `base_params()`).
 
-| parameter | Baseline | Transit-oriented | Rail disruption | Demand management |
-|---|---|---|---|---|
-| rail-eligible share ρtrain | 0.30 | 0.60 | 0.05 | 0.30 |
-| road-eligible share ρroad | 0.65 | 0.35 | 0.85 | 0.65 |
-| train frequency base / peak amplitude (trains/h) | 4 / 8 | 8 / 14 | 2 / 2 | 4 / 8 |
-| seats per train K* | 200 | 260 | 200 | 200 |
-| boarding rate κ (1/h) | 1.8 | 2.4 | 1.2 | 1.8 |
-| peak road trip-generation Δroad (1/h) | 0.30 | 0.18 | 0.45 | 0.22 |
-| congestion sensitivity β₁₂, β₂₁ | 13.5, 12.0 | 9.0, 8.0 | 18.0, 16.0 | 13.5, 12.0 |
-| occupancy θ₁₂, θ₂₁ (people/vehicle) | 1.25, 1.20 | 1.35, 1.30 | 1.10, 1.10 | 1.45, 1.40 |
-| rail emission factor (g CO₂ / train-mi) | 12 000 | 6 000 | 12 000 | 12 000 |
-| congestion aversion α₁₂, α₂₁ | 3.0, 5.0 | 3.0, 5.0 | 3.0, 5.0 | 2.0, 4.0 |
-| road peak sharpness m | 8 | 8 | 8 | 4 |
+| parameter | Baseline | Transit-oriented | Rail disruption |
+|---|---|---|---|
+| rail-eligible share ρtrain | 0.30 | 0.60 | 0.05 |
+| road-eligible share ρroad | 0.65 | 0.35 | 0.85 |
+| train frequency base / peak amplitude (trains/h) | 4 / 8 | 8 / 14 | 2 / 2 |
+| seats per train K* | 200 | 260 | 200 |
+| boarding rate κ (1/h) | 1.8 | 2.4 | 1.2 |
+| peak road trip-generation Δroad (1/h) | 0.30 | 0.18 | 0.45 |
+| congestion sensitivity β₁₂, β₂₁ | 13.5, 12.0 | 9.0, 8.0 | 18.0, 16.0 |
+| occupancy θ₁₂, θ₂₁ (people/vehicle) | 1.25, 1.20 | 1.35, 1.30 | 1.10, 1.10 |
+| rail emission factor (g CO₂ / train-mi) | 12 000 | 6 000 | 12 000 |
+| congestion aversion α₁₂, α₂₁ | 3.0, 5.0 | 3.0, 5.0 | 3.0, 5.0 |
+| road peak sharpness m | 8 | 8 | 8 |
 
 Held fixed: $M = 60{,}000$ people, $N_{\mathrm{veh}} = 54{,}000$ vehicles, $L = 12$ mi,
 $V^{\mathrm f} = 75$ mi/h, $L^{\mathrm{rail}} = 13$ mi, $\mu^{\mathrm{train}} = 1.8$ /h,
@@ -296,12 +309,6 @@ amplitude 2.35 /h, off-peak floors 0.005 /h.
   sensitivity, lower occupancy (displaced commuters drive alone) and platform crowding.
   *Does the congestion feedback produce a self-limiting outcome rather than a linear scaling of
   baseline congestion?*
-* **Demand management.** Congestion pricing sets the aversion sensitivity to
-  $\alpha = (2, 4)$ (baseline: $(3, 5)$) — still the self-limiting regime $\alpha > 1$ of the
-  departure–arrival balance — peak spreading halves the
-  sharpness $m$ with the amplitude rescaled so that daily trips are roughly unchanged, and
-  carpool incentives raise occupancy. *How much of the transit scenario's gain can be obtained
-  without new rail capacity?*
 
 ## 5. Code organization
  
@@ -309,20 +316,23 @@ amplitude 2.35 /h, off-peak floors 0.005 /h.
 ├── src/
 │   ├── model.jl        constants, state layout, base_params, transfer functions, fluxes, rhs!, solve_scenario
 │   ├── utils.jl        trapz, mstat, elasticity (pinv), utility_features, diagnostics, export_csv, write_report
-│   ├── plots.jl        shared style, panel/series helpers, the six 2×2 composite figures, plot_all
+│   ├── plots.jl        shared style (PLT_KW), panel/series helpers, compose / compose_row, the single-class
+│   │                   figures (1, 1b, 2, 3, 3b, 4, 5 single-class, 9), plot_all
 │   ├── choice.jl       random-utility logit mode choice: utility, generalised cost, value of time,
 │   │                   elasticities, equilibrium, adaptive dshares!, mixed logit, mode_split hook
-│   ├── classes.jl      two-income-class model with endogenous mode choice: fluxes2, rhs2!, diagnostics2,
-│   │                   logsum welfare by class, export_csv2, write_report2
-│   └── plots_classes.jl   Figures 7–8 (class choice and class outcomes)
+│   └── classes.jl      two-income-class model with endogenous mode choice: fluxes2, rhs2!, diagnostics2,
+│                       logsum welfare by class, export_csv2, write_report2
 ├── scripts/
-│   ├── scenarios.jl    entry point: SCENARIOS (vector of NamedTuples), run_scenario, main()
-│   ├── mode_choice_demo.jl   Figure 6 and the mode-choice tables (demo_choice)
-│   └── scenarios_classes.jl  the four scenarios with two income classes (run_scenario2, main2)
+│   ├── scenarios.jl          entry point (single-class): SCENARIOS, run_scenario, main()
+│   ├── scenarios_classes.jl  the three scenarios with two income classes (run_scenario2, main2)
+│   ├── plots_classes.jl      two-class figures 5–8 and the travel-time figures 8b–8g
+│   ├── inconvenienceDef.jl   unmet-rail-demand metric and its figures (rail 1→2 / 2→1, all scenarios, concept)
+│   ├── two_patch_inconvenience.jl  stand-alone two-class inconvenience study (fig6–fig9 *_inconvenience*)
+│   └── mode_choice_demo.jl   standalone mode-choice demonstration (fig6_mode_choice_demo, demo_choice)
 ├── test/
 │   ├── reference_metrics_scipy.csv         SciPy twin of scenario_comparison.csv (regression check)
 │   └── reference_class_metrics_scipy.csv   SciPy twin of class_metrics.csv
-└── results/            generated artifacts; only the PNG figures are tracked
+└── results/            generated artifacts; only some figures are tracked (see .gitignore)
 ```
  
 Dependency chain: `src/model.jl → src/utils.jl → src/plots.jl → scripts/scenarios.jl`. Only
@@ -342,7 +352,7 @@ routine takes `(results, scen; outdir)` explicitly.
 | Cobb–Douglas features (§8) | `utility_features` | `src/utils.jl` |
 | pseudo-inverse OLS and elasticities (§8) | `elasticity`, `pooled_elasticity`, `cross_elasticity` | `src/utils.jl` |
 | CSV tables and text report | `export_csv`, `write_report` | `src/utils.jl` |
-| Figures 1–5, 9 | `plot_occupancy`, `plot_speed_emissions`, `plot_rail`, `plot_forcing`, `plot_welfare`, `plot_demand`, `plot_all` | `src/plots.jl` |
+| Figures 1, 1b, 2, 3, 3b, 4, 5 (single class), 9 | `plot_forcing`, `plot_mode_shares_co2`, `plot_occupancy`, `plot_speed_emissions`, `plot_emissions`, `plot_rail`, `plot_welfare`, `plot_demand`, `plot_all` | `src/plots.jl` |
 | scenarios and workflow (§4) | `SCENARIOS`, `run_scenario`, `main` | `scripts/scenarios.jl` |
 | systematic utility, generalised cost, value of time (2.10) | `utility`, `gencost`, `vot` | `src/choice.jl` |
 | logit shares, class aggregation, elasticities (2.10) | `logit`, `blogit`, `shares`, `aggregate`, `elasticity`, `mixed_shares` | `src/choice.jl` |
@@ -352,63 +362,73 @@ routine takes `(results, scen; outdir)` explicitly.
 | two-class state layout and parameters (2.11) | `ix`, `ixs`, `base_params2` | `src/classes.jl` |
 | two-class fluxes, dynamics, solver (2.11) | `fluxes2`, `rhs2!`, `init_state2`, `solve_scenario2` | `src/classes.jl` |
 | class diagnostics, logsum welfare, export (2.11) | `lse`, `diagnostics2`, `export_csv2`, `write_report2` | `src/classes.jl` |
-| Figures 7–8 | `class_bars!`, `plot_class_choice`, `plot_class_outcomes`, `plot_all2` | `src/plots_classes.jl` |
+| Figures 5–8 (two classes) | `class_bars!`, `plot_class_welfare`, `plot_class_mode_choice`, `plot_class_choice`, `plot_class_outcomes`, `plot_all2` | `scripts/plots_classes.jl` |
+| Figures 8b–8g (travel times, delay, time budget, person-hours) | `class_travel_times`, `plot_class_travel_time`, `plot_class_travel_time_modes`, `plot_class_travel_time_classes`, `plot_class_delay`, `plot_class_time_budget`, `plot_class_person_hours` | `scripts/plots_classes.jl` |
+| inconvenience metric and figures (§2.1) | `shortfall`, `rail_series`, `inc_panel`, `plot_inconvenience`, `plot_inconvenience_scenarios`, `plot_inconvenience_concept` | `scripts/inconvenienceDef.jl` |
 | two-class scenarios and workflow | `CHOICE_OVR`, `run_scenario2`, `main2` | `scripts/scenarios_classes.jl` |
  
 ## 6. Running the model
  
 ```bash
 julia scripts/scenarios.jl
-include("src/inconvenience.jl")        # after model.jl / utils.jl / plots.jl
- 
-results = main()
-plot_inconvenience(results, SCENARIOS; name = "transit", outdir = OUTDIR)
 ```
- 
+
 The first run installs `DifferentialEquations`, `Plots` and `DelimitedFiles` if they are
-missing (opt out with `TWOPATCH_NO_INSTALL=1`), solves the four scenarios and writes to
-`results/`:
-`name` accepts any scenario key (`"baseline"`, `"transit"`, `"disruption"`,
-`"demandmgmt"`). Two figures are written to `results/`:
- 
-* `fig_<name>_rail_12.{png,pdf}` — rail 1 → 2 (morning peak)
-* `fig_<name>_rail_21.{png,pdf}` — rail 2 → 1 (evening peak)
-and a summary table is printed to stdout. The return value
-`(; p12, p21, R12, R21, S)` carries the `shortfall` results, so the numbers go
-straight into a manuscript table (`R12.area`, `R12.win[1].t0`, …).
- 
- 
+missing (opt out with `TWOPATCH_NO_INSTALL=1`), solves the three scenarios with the
+single-class model and writes to `results/`:
+
 | artifact | content |
 |---|---|
-| `fig1_forcing.{png,pdf}` | road demand profiles in both directions, train frequency, mode shares |
-| `fig2_occupancy.{png,pdf}` | patch populations and corridor densities |
-| `fig3_speed_emissions.{png,pdf}` | corridor speeds, road CO₂ rate, daily CO₂ by mode |
+| `fig1_forcing.{png,pdf}` | top: road trip-generation rate 1→2 and 2→1; bottom: scheduled train frequency 1→2 and 2→1 |
+| `fig1b_mode_shares_co2.{png,pdf}` | mode-eligible population shares ρ (stay / road / rail) and daily CO₂ by mode [t/day] |
+| `fig2_occupancy.{png,pdf}` | patch populations, the rail users (platform queue + train) in each direction, and the corridor vehicle densities |
+| `fig3_speed_emissions.{png,pdf}` | one row of three panels: corridor speeds 1→2 and 2→1, road CO₂ emission rate |
+| `fig3b_emissions.{png,pdf}` | road emission rate, rail emission rate, daily CO₂ by road and rail per scenario |
 | `fig4_rail_performance.{png,pdf}` | rail demand, boarding, seat capacity and arrivals per scenario, both directions |
-| `fig5_welfare_elasticity.{png,pdf}` | Cobb–Douglas indifference map, U, MRS, pooled elasticity fit |
+| `fig5_welfare_elasticity_singleclass.{png,pdf}` | Cobb–Douglas indifference map, U, MRS, pooled elasticity fit (single class; `fig5_welfare_elasticity` is its two-class version) |
 | `fig9_demand.{png,pdf}` | demand functions by mode, realised road and rail demand flows, daily demand per mode |
-| `fig6_mode_choice.{png,pdf}` (demo) | generalised costs, class shares, equilibrium with feedback, adaptive adjustment |
+| `fig6_mode_choice_demo.{png,pdf}` (demo) | generalised costs, class shares, equilibrium with feedback, adaptive adjustment (`fig6_mode_choice` is the coupled two-class version) |
 | `fig7_class_choice.{png,pdf}`, `fig8_class_outcomes.{png,pdf}` (two-class run) | class car shares, rail wait, consumer surplus; rail share, minutes, money, CO₂ by class |
+| `fig8b`–`fig8g` (two-class run) | travel time per trip, by mode, by class; delay above uncongested; time budget; person-hours (see §7, Figures 8b–8g) |
+| `fig_<name>_rail_12/21`, `fig_inconvenience_scenarios`, `fig_inconvenience_concept` | inconvenience degree (§2.1); see Figures 4.1–4.4 |
 | `scenario_comparison.csv` | one row per scenario: daily totals, operational, welfare and elasticity metrics |
 | `timeseries_stats.csv`, `elasticities.csv`, `timeseries_<scenario>.csv` | statistics, regressions, full series |
 | `model_report.txt` | model properties, parameter overrides, metrics and the conservation check |
  
+**Inconvenience figures** (§2.1) are drawn from `scripts/inconvenienceDef.jl`, after
+`scripts/scenarios.jl`:
+
+```julia
+julia> include("scripts/scenarios.jl"); include("scripts/inconvenienceDef.jl")
+julia> results = main()
+julia> plot_inconvenience(results, SCENARIOS; name = "transit", outdir = OUTDIR)   # rail 1→2 and 2→1
+julia> plot_inconvenience_scenarios(SCENARIOS; outdir = OUTDIR)                    # all scenarios, both directions
+julia> plot_inconvenience_concept(SCENARIOS; name = "baseline", k = 2, outdir = OUTDIR)  # annotated explanation
+```
+
+`name` accepts any scenario key (`"baseline"`, `"transit"`, `"disruption"`).
+They write `fig_<name>_rail_12`, `fig_<name>_rail_21`, `fig_inconvenience_scenarios` and
+`fig_inconvenience_concept` (`.png` and `.pdf`); `plot_inconvenience` also prints a summary
+table and returns `(; p12, p21, R12, R21, S)`, whose `shortfall` results go straight into a
+manuscript table (`R12.area`, `R12.win[1].t0`, …).
+
 The mode-choice demonstration is a separate driver:
  
 ```bash
 julia scripts/mode_choice_demo.jl
 ```
  
-which writes `fig6_mode_choice.{png,pdf}`, `mode_choice_classes.csv` (class parameters,
+which writes `fig6_mode_choice_demo.{png,pdf}`, `mode_choice_classes.csv` (class parameters,
 values of time, free-flow shares, logit elasticities), `mode_choice_equilibrium.csv`
 (fixed point vs. demand) and `mode_choice_rum.csv` (Monte-Carlo Gumbel check).
  
-The two-class version of the four scenarios:
+The two-class version of the three scenarios:
  
 ```bash
 julia scripts/scenarios_classes.jl
 ```
  
-which writes `fig7_class_choice.{png,pdf}`, `fig8_class_outcomes.{png,pdf}`, `class_metrics.csv`
+which writes `fig5`–`fig8` and `fig8b`–`fig8g` (`.png` and `.pdf`), `class_metrics.csv`
 (one row per scenario × class), `class_system.csv` and `class_report.txt`.
  
 Interactive use:
@@ -423,30 +443,54 @@ julia> main(scen = SCENARIOS[1:2], outdir = "results/quick", alg = Rodas5P())
  
 ## 7. Results
  
-Figures are produced by `src/plots.jl` and regenerated by every run of `scripts/scenarios.jl`;
-all series refer to the final simulated day, after the initial-condition transient.
+Figures 1–4 and 9 are produced by `src/plots.jl` and regenerated by every run of
+`scripts/scenarios.jl` (single-class model); Figures 5–8 and 8b–8g come from
+`scripts/plots_classes.jl` (two-class model with endogenous mode choice, run by
+`scripts/scenarios_classes.jl`); the inconvenience figures come from
+`scripts/inconvenienceDef.jl`. All series refer to the final simulated day, after the
+initial-condition transient.
+
+> **Two pipelines, two sets of numbers.** The single-class model fixes the mode shares ρ, so
+> the rail queue cannot be relieved by switching to the car and does not clear within the
+> day (waits of hours in `model_report.txt`). The two-class model lets the logit respond to
+> the platform wait (maximum waits 25–127 min in `class_report.txt`). State which model a
+> figure comes from when quoting times or waits.
+
+Text sizes are set once per pipeline: `PLT_KW` in `src/plots.jl` (title 16, axis labels 14,
+ticks 12, legend 11 pt) and `setup_plots()` in `scripts/two_patch_inconvenience.jl`;
+annotation text uses 10–12 pt. Sizes are relative to the saved canvas (`size`, `dpi`), so
+a figure scaled down in LaTeX shrinks its text in proportion.
  
 ![Figure 1](results/fig1_forcing.png)
  
-**Figure 1 — Demand Functions.** (a) Road trip-generation rate $`\gamma^{\mathrm{road}}_{12}(u,v)`$:
-the demand-management profile is lower and wider than the baseline with a similar daily
-integral (1.74 vs. 1.70 trips per capita per day). (b) Road trip-generation rate
-$`\gamma^{\mathrm{road}}_{21}(u,v)`$: the evening-peaked mirror image, with the same
-ordering of the scenarios. (c) Scheduled train frequency $`n_{12}(u,v)`$ with the shared
-double-peak structure of the commute (peaks of 12, 22 and 4 trains/h). (d) Mode-eligible
-population shares $`\rho`$ per scenario, stacked as rail, road and neither. The numerical
-conservation check — drift of the population and fleet invariants of order
-$`10^{-15}`$–$`10^{-13}`$ over the whole run — is reported in `model_report.txt` and in the
-`drift_people`, `drift_vehicles` columns of `scenario_comparison.csv`.
+**Figure 1 — Demand Functions.** Top row: road trip-generation rate
+$`\gamma^{\mathrm{road}}_{k}(u,v)`$ for (a) 1→2 and (b) 2→1. The evening-peaked 2→1 rate
+mirrors the morning one. Bottom row:
+scheduled train frequency (c) $`n_{12}(u,v)`$ and (d) $`n_{21}(u,v)`$ with the shared
+double-peak structure of the commute (peaks of 12, 22 and 4 trains/h for baseline, transit
+and disruption). The numerical conservation check — drift of the population and fleet
+invariants of order $`10^{-15}`$–$`10^{-13}`$ over the whole run — is reported in
+`model_report.txt` and in the `drift_people`, `drift_vehicles` columns of
+`scenario_comparison.csv`.
 
+![Figure 1b](results/fig1b_mode_shares_co2.png)
 
- 
+**Figure 1b — Mode-eligible shares and daily CO₂ by mode.** (a) Population shares
+$`\rho`$ per scenario, stacked as stay (neither mode), road and rail: baseline
+0.05 / 0.65 / 0.30, transit-oriented 0.05 / 0.35 / 0.60 and rail disruption 0.10 / 0.85 / 0.05.
+(b) Daily CO₂ in tonnes, stacked by mode (road + rail): 100 t (baseline), 62 t
+(transit-oriented) and 218 t (rail disruption).
+
 ![Figure 2](results/fig2_occupancy.png)
  
-**Figure 2 — Patch occupancy and corridor densities.** (a, b) Fraction of the population in
-the residential and commercial patches over one 24-h cycle: the morning exodus from patch 1
-and the evening return are visible in every scenario. (c, d) Vehicle density on the two
-corridors. The rail-disruption scenario carries by far the most vehicles, yet its diurnal
+**Figure 2 — Patch occupancy, rail users and corridor densities.** (a, b) Fraction of the
+population in the residential and commercial patches over one 24-h cycle: the morning exodus
+from patch 1 and the evening return are visible in every scenario. (c, d) Fraction of the
+population using public transportation in direction 1→2 and 2→1, i.e. the people waiting on
+the platform plus the people on the train, $`Q + T`$. In the single-class model the platform
+queue drains slowly (the long, nearly linear decline after each peak), so rail users remain a
+large share of the population for most of the day: the peak is about 0.59 (transit-oriented,
+1→2) and 0.37 at the baseline. (e, f) Vehicle density on the two corridors. The rail-disruption scenario carries by far the most vehicles, yet its diurnal
 swing in patch occupancy is not proportionally larger: the departure-suppression term
 $`e^{-\alpha\beta C}`$ partly offsets the reallocation of demand from rail to road rather than
 simply relocating the same completed trips onto a different mode.
@@ -454,86 +498,104 @@ simply relocating the same completed trips onto a different mode.
 ![Figure 3](results/fig3_speed_emissions.png)
  
 **Figure 3 — Congestion, speed and emissions.** (a, b) Mean corridor speed
-$`V^{\mathrm f}e^{-\beta C}`$ against the 75 mi/h free-flow limit (dashed). Peak-period speed
-falls to about 64 mi/h under baseline conditions and only to about 72 mi/h in the
-transit-oriented scenario, but collapses to about 46 mi/h when rail service is cut and demand
-is reallocated to the road; demand management holds the peak near 68 mi/h without new rail
-capacity. (c) Road CO₂ emission rate on a logarithmic scale. (d) Daily CO₂ by mode: totals of
-141 t (transit-oriented), 235 t (demand management), 263 t (baseline) and 446 t (rail
-disruption) — a 3.2-fold spread driven almost entirely by the road component.
- 
+$`V^{\mathrm f}e^{-\beta C}`$ against the 75 mi/h free-flow limit (dashed). The minimum
+speed on 1→2 is about 71 mi/h at the baseline and 74 mi/h in the transit-oriented scenario, and falls to about 60 mi/h when rail service is cut and
+demand is reallocated to the road. (c) Road CO₂ emission rate on a logarithmic scale.
+
+![Figure 3b](results/fig3b_emissions.png)
+
+**Figure 3b — Emission rates and daily CO₂ by road and rail.** (a) Road emission rate
+(logarithmic axis) and (b) rail emission rate (linear axis, kg/h) over the day, one line per
+scenario. (c) Daily CO₂ [t/day] by mode, road and rail side by side for each scenario:
+the 3.5-fold spread between the transit-oriented (62 t) and rail-disruption (218 t) totals
+is driven almost entirely by the road component (22 t against 200 t), whereas the rail
+component varies only between 18 t and 42 t.
+
 ![Figure 4](results/fig4_rail_performance.png)
  
 **Figure 4 — Rail performance.** One panel per scenario: train demand
 (grey), realised boarding (solid) and arrivals (dotted) for direction 1→2 in full colour
 (morning peak) and for 2→1 in a lighter tone (evening peak), with the scheduled seat capacity
 (dashed) drawn once because the schedule is symmetric ($`n_{12} = n_{21}`$, trains shuttle).
-The gap between demand and boarding is ridership left on the platform. Under baseline
-conditions demand exceeds the 2 400 passengers/h capacity for about three hours around each
-peak (3.1 h in the morning, 3.5 h in the evening, when the commercial patch holds everyone
-who commuted in and demand peaks at 2 900/h instead of 2 700/h), so ridership is
-capacity-constrained in both directions; the transit-oriented scenario keeps capacity above
-demand throughout the day in both directions; in the rail-disruption scenario demand has
-already been reallocated away from rail and stays well below the reduced capacity.
- 
- 
+The gap between demand and boarding is ridership left on the platform. The windows in which
+demand exceeds the scheduled seats are quantified in Figures 4.1–4.4: about 5 h around each
+peak at the baseline, 4.3 h with the transit package (which adds more rail demand than
+seats) and 6–6.5 h, but for far fewer travellers, under disruption.
+
+![Figure 4.1](results/fig_inconvenience_concept.png)
+
+**Figure 4.1 — What the inconvenience degree is** (illustration with the baseline parameters, one
+direction, 2→1). The grey curve is rail demand and the dashed curve the scheduled seat capacity
+$`K(t)`$. The shaded area between them is the inconvenience degree
+$`I = \int[\mathrm{Dem}-K]_+\,dt = 14\,531`$ people: travellers who want to leave
+when no seat is free and wait in the platform queue for a later train. The dots on the
+capacity curve are the two crossings, $`t_0 = 12{:}21`$ (demand starts to exceed seats) and
+$`t_1 = 17{:}30`$ (seats catch up), which bound a window $`\Delta = 5`$ h 09 m (arrow). The
+vertical bracket is the worst instant, a maximum deficit of 5 292 people/h at 15:04.
+
 ![Figure 10](results/fig_transit_rail_12.png)
- 
-**Figure 4.1 — Inconvenience metric, transit-oriented scenario, direction 1→2.** Panel (b)
-of Figure 4 resolved into one direction and annotated with the functional of §2.2. The
-shaded band is the integration domain $`\{\mathrm{Dem} > \mathrm{B}\}`$; its area is
-$`I_{12} = 32\,640`$ person-trips deferred per day. Dotted rules mark the crossings
-$`t_0 = 22{:}45`$ (on the previous day — the window wraps midnight) and $`t_1 = 07{:}28`$,
-giving a window 8 h 42 m wide; the dash-dot rule marks the centroid $`\bar t = 05{:}26`$.
-The capped vertical segment is the worst instant: it spans $`\mathrm{B}(t_{\mathrm{pk}})`$
-to $`\mathrm{Dem}(t_{\mathrm{pk}})`$, so its length *is* the peak shortfall of 13 650
-people/h at 05:38. Boarding tracks the seat-capacity curve (dashed) from about 05:30 to
-20:00, which is what caps it: ridership is capacity-constrained, not demand-constrained,
-through the whole morning.
- 
+
+**Figure 4.2 — Transit-oriented scenario, direction 1→2.** The same construction for the
+morning peak: $`I_{12} = 31\,964`$ people over [03:09, 07:28] (4 h 19 m), with a peak
+deficit of 13 650 people/h at 05:38.
+
 ![Figure 11](results/fig_transit_rail_21.png)
- 
-**Figure 4.2 — Inconvenience metric, transit-oriented scenario, direction 2→1.** The evening
-mirror image: $`I_{21} = 28\,147`$ trips/day over a window [07:49, 16:37] of 8 h 48 m, with
-a peak shortfall of 11 575 people/h at 14:39 and centroid $`\bar t = 14{:}30`$. The boarding
-curve rises above demand before 05:30 because the queue left over from the previous evening
-is still draining, which is why the realised daily service ratio stays at 99.7 % even though
-the morning shortfall is large.
- 
-| direction | $`I`$ (trips/day) | $`t_0`$ | $`t_1`$ | duration | $`t_{\mathrm{pk}}`$ | $`\bar t`$ | $`d_{\mathrm{pk}}`$ (people/h) | $`\int\! \mathrm{B}/\!\int\!\mathrm{Dem}`$ | $`\overline{W}_q`$ |
+
+**Figure 4.3 — Transit-oriented scenario, direction 2→1.** The evening mirror image:
+$`I_{21} = 27\,439`$ people over [12:16, 16:37] (4 h 22 m), peak deficit 11 575 people/h
+at 14:38. The figure keeps only demand, seat capacity and the shaded unmet demand; the centroid
+and the other summary numbers are in the table below, and the realised boarding is in Figure 4.
+
+![Figure 4.4](results/fig_inconvenience_scenarios.png)
+
+**Figure 4.4 — Inconvenience degree by scenario.** Rows are the directions, columns the
+scenarios; the y-axis is shared along a row, so the panel sizes are comparable, and each
+panel reports its $`I`$ [people]. The transit package has the largest $`I`$ because rail
+demand rises more than the seats do; rail disruption has the smallest because few people
+want rail.
+
+| scenario | direction | $`I`$ (people) | $`t_0`$ | $`t_1`$ | duration | $`t_{\mathrm{pk}}`$ | $`\bar t`$ | $`d_{\mathrm{pk}}`$ (people/h) | seats / demand |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 → 2 | 32 640 | 22:45 | 07:28 | 8 h 42 m | 05:38 | 05:26 | 13 650 | 100.0 % | 4 h 38 m |
-| 2 → 1 | 28 147 | 07:49 | 16:37 | 8 h 48 m | 14:39 | 14:30 | 11 575 | 99.7 % | 4 h 27 m |
- 
+| Baseline | 1 → 2 | 13 672 | 03:23 | 08:27 | 5 h 04 m | 06:03 | 06:00 | 5 035 | 102 % |
+| Baseline | 2 → 1 | 14 531 | 12:21 | 17:30 | 5 h 09 m | 15:04 | 15:01 | 5 292 | 98 % |
+| Transit-oriented | 1 → 2 | 31 964 | 03:09 | 07:28 | 4 h 19 m | 05:38 | 05:30 | 13 650 | 123 % |
+| Transit-oriented | 2 → 1 | 27 439 | 12:16 | 16:37 | 4 h 22 m | 14:38 | 14:34 | 11 575 | 122 % |
+| Rail disruption | 1 → 2 | 5 173 | 04:05 | 10:09 | 6 h 05 m | 06:57 | 07:01 | 1 545 | 112 % |
+| Rail disruption | 2 → 1 | 6 357 | 13:01 | 19:29 | 6 h 28 m | 16:03 | 16:08 | 1 806 | 99 % |
+
+"seats / demand" is the daily scheduled seats over the daily rail demand.
+
 The shortfall crests **before** demand does in both directions (05:38 against a demand peak
-near 05:45; 14:39 against 14:50). This is the quantitative statement of the schedule-lag
-problem: rail demand peaks at the commute hours with sharpness $`m_{\mathrm{train}} = 8`$,
-while the schedule $`n_k(u,v)`$ ramps on the same hours but reaches travellers only through
-the queue, so seats arrive after the travellers do. A peak-time number alone would hide
+near 05:45; 14:38 against 14:45 in the transit-oriented scenario). This is the quantitative
+statement of the schedule-lag problem: rail demand peaks at the commute hours with sharpness
+$`m_{\mathrm{train}} = 8`$, while the schedule $`n_k(u,v)`$ ramps on the same hours, so the
+gap is widest while the seats are still ramping up. A peak-time number alone would hide
 this; the centroid $`\bar t`$ makes it explicit.
 
- ** Econometrics**
+** Econometrics**
  
-![Figure 5](results/fig5_welfare_elasticity.png)
+![Figure 5](results/fig5_welfare_elasticity_singleclass.png)
  
 **Figure 5 — Welfare and elasticity.** (a) Cobb–Douglas indifference map
 $`U = x^{1/2}y^{1/2}`$ over mobility $`x`$ (completed person-trips per capita per day) and clean
-air $`y`$ (inverse per-capita CO₂), with the four scenario points: rail disruption buys the most
+air $`y`$ (inverse per-capita CO₂), with the three scenario points: rail disruption buys the most
 mobility at the lowest environmental quality, the transit-oriented scenario the reverse.
 (b) Welfare index and (c) marginal rate of substitution by scenario. (d) Hourly road CO₂
 against corridor occupancy on log axes with the pooled fit: the elasticity of emissions with
-respect to occupancy is 0.97 — slightly below the unit elasticity of free flow because the
+respect to occupancy is 0.98 — slightly below the unit elasticity of free flow because the
 congestion term $`e^{-(1-\eta)\beta C}`$ reduces per-vehicle throughput faster than the
 emission factor rises.
  
 | scenario | road CO₂ (t/day) | rail CO₂ (t/day) | total (t/day) | per capita (kg/day) | trips/capita | rail share | min speed 1→2 (mi/h) | max queue (people) | U | MRS |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline commute | 209.2 | 53.5 | 262.6 | 4.38 | 1.374 | 38 % | 63.8 | 2 327 | 0.560 | 0.166 |
-| Transit-oriented | 90.7 | 50.5 | 141.2 | 2.35 | 1.288 | 68 % | 71.8 | 1 975 | 0.740 | 0.330 |
-| Rail disruption | 425.5 | 20.9 | 446.3 | 7.44 | 1.512 | 6 % | 46.1 | 360 | 0.451 | 0.089 |
-| Demand management | 181.5 | 53.5 | 235.0 | 3.92 | 1.395 | 37 % | 68.0 | 2 157 | 0.597 | 0.183 |
- 
-![Figure 6](results/fig6_mode_choice.png)
+| Baseline commute | 58.3 | 41.7 | 100.0 | 1.67 | 1.135 | 79 % | 71.0 | 25 219 | 0.825 | 0.528 |
+| Transit-oriented | 22.2 | 40.2 | 62.4 | 1.04 | 1.918 | 95 % | 73.8 | 32 685 | 1.358 | 0.501 |
+| Rail disruption | 200.4 | 17.9 | 218.3 | 3.64 | 1.078 | 34 % | 59.6 | 15 287 | 0.544 | 0.255 |
+
+(`results/scenario_comparison.csv`, single-class model. The maximum queue of tens of thousands
+of people is the unrelieved rail queue discussed in §7.)
+
+![Figure 6](results/fig6_mode_choice_demo.png)
  
 **Figure 6 — Mode choice as a random-utility logit (two income classes).** (a) Generalised
 cost $`C + vT`$ of car (solid) and transit (dashed) against car travel time, with
@@ -559,15 +621,12 @@ its cost sensitivity is higher.
 $`s_{g,12}(t)`$ of the higher- and lower-income class. Outside the disruption the shares
 are almost flat over the day because the baseline road time barely moves the utilities;
 the policies shift the *level*: the transit package lowers the lower-income car share from
-0.59 to 0.43 and the higher-income share from 0.87 to 0.78, the parking charge lowers them
-to 0.52 and 0.86. (c) Endogenous platform wait $`Q/B`$ in direction 1→2: 33 min at the
+0.59 to 0.43 and the higher-income share from 0.87 to 0.78. (c) Endogenous platform wait $`Q/B`$ in direction 1→2: 33 min at the
 baseline ($`1/\kappa`$), 25 min with the transit package, and a morning peak of about
 110 min when rail service is cut — which is what pushes both classes to the car within the
 day in (a, b), the self-limiting response of ridership to crowding. (d) Change in the
 trip-weighted consumer surplus by class relative to the baseline: the transit package is
-worth about 3.9 \$ per trip to both classes; the disruption costs 4.5–4.8 \$ per trip; the
-parking charge costs the higher-income class 2.4 \$ per trip but the lower-income class
-only 1.6, because the latter switches to rail rather than paying.
+worth about 3.9 \$ per trip to both classes and the disruption costs 4.5–4.8 \$ per trip.
  
 ![Figure 8](results/fig8_class_outcomes.png)
  
@@ -577,8 +636,7 @@ package, 5 % vs. 23 % under disruption. (b) Door-to-door time per trip: the lowe
 class spends about twice as long travelling (36–40 min vs. 17–21 min) because it rides the
 slower mode. (c) Money spent on travel per capita per day and (d) attributable CO₂ per
 capita per day: the transit package lowers both for both classes; the disruption raises
-spending and emissions most for the lower-income class in relative terms, and the parking
-charge raises higher-income spending by 3.6 \$ per day while lowering its emissions.
+spending and emissions most for the lower-income class in relative terms.
  
 | scenario | class | trips / capita | rail share | car share $`s_{12}`$ | CS (\$/trip) | ΔCS vs. baseline | min / trip | \$ / capita / day | kg CO₂ / capita / day |
 |---|---|---|---|---|---|---|---|---|---|
@@ -588,29 +646,61 @@ charge raises higher-income spending by 3.6 \$ per day while lowering its emissi
 | Transit-oriented | lower income | 0.94 | 58 % | 0.43 | −1.63 | +3.82 | 38 | 4.72 | 2.57 |
 | Rail disruption | higher income | 1.56 | 5 % | 0.95 | 9.63 | −4.51 | 17 | 15.37 | 7.45 |
 | Rail disruption | lower income | 1.55 | 23 % | 0.77 | −10.22 | −4.77 | 36 | 13.23 | 6.42 |
-| Demand management | higher income | 1.33 | 17 % | 0.86 | 11.78 | −2.36 | 20 | 14.08 | 4.23 |
-| Demand management | lower income | 1.39 | 52 % | 0.52 | −7.02 | −1.57 | 40 | 10.23 | 3.55 |
  
 The level of the consumer surplus is only defined up to the normalisation of the mode
 constants; differences across scenarios within a class are the meaningful quantity.
+
+### Travel times, delay and time budget (two-class model, Figures 8b–8g)
+
+All times are door-to-door minutes for the final day, computed from the two-class
+diagnostics (`class_travel_times` in `scripts/plots_classes.jl`).
+
+* **Road time** $`= 60\,L/V`$, with $`V = V^{\mathrm f}e^{-\beta C}`$ the corridor speed set by
+  the *total* road occupancy $`C`$ of both classes. Free flow is $`60 \cdot 12/75 = 9.6`$ min.
+  It is in-vehicle time only (no access or parking time).
+* **Rail time** $`= 60\,(w + 1/\mu^{\mathrm{train}})`$: platform wait plus ride. The wait is
+  $`w = \max(1/\kappa,\; Q/\mathrm{cap})`$ (Little's law, floored at the mean boarding time
+  $`1/\kappa`$); the ride is $`1/\mu^{\mathrm{train}} = 33`$ min and does not vary. The flat rail segments are
+  therefore the floor $`60(1/\kappa + 1/\mu^{\mathrm{train}})`$: 67 min for the baseline,
+  58 min transit-oriented, 83 min rail disruption. A rail curve rises above its
+  floor only while $`Q/\mathrm{cap}`$ exceeds $`1/\kappa`$; capacity itself follows the timetable
+  $`n_k(t)`$, which is why the rail curves bump at different hours in 2→1.
+* **Mean time per trip** (Figure 8b) is the average of the two, weighted by the people
+  starting a trip by each mode in that hour: road $`\vartheta\sum_g D_g`$, rail $`\sum_g \mathrm{Dem}_g`$.
+  Worked example, baseline 1→2 at 07:30: road 11.2 min (57 % of trips), rail 66.7 min (43 %),
+  mean $`0.57 \cdot 11.2 + 0.43 \cdot 66.7 = 34.8`$ min. This mix effect is why rail disruption
+  looks fastest off-peak (79 % of travellers drive) although no rail rider is faster.
+
+| figure | content |
+|---|---|
+| `fig8b_travel_time` | mean travel time per trip by scenario, 1→2 and 2→1, with the free-flow road time |
+| `fig8c_travel_time_by_mode` | road time (top) and rail time (bottom) by direction, so the mode mix does not move the curves |
+| `fig8d_travel_time_by_class` | mean time per trip by income class (rows) and direction (columns) |
+| `fig8e_delay` | mean delay per trip: time of the mode used minus its uncongested time (road $`60L/V^{\mathrm f}`$; rail $`60(1/\kappa + 1/\mu^{\mathrm{train}})`$), weighted by departures. It does not charge anyone for switching mode. Example: rail disruption at the AM peak, road 3.1 min × 78 % + rail 60.8 min × 22 % = 15.9 min |
+| `fig8f_time_budget` | stacked time per capita per day and per trip: driving, waiting, riding |
+| `fig8g_person_hours` | total person-hours, vehicle-hours, platform-hours and train-hours |
+
+All of these are averages over the departing population, not the experience of a typical
+traveller: each person has the road time or the rail time. The rail ride of 33 min follows
+from $`1/\mu^{\mathrm{train}}`$ (about 23 mph over the 13-mi route), so the road–rail gap partly reflects that
+assumption.
  
 ![Figure 9](results/fig9_demand.png)
  
 **Figure 9 — Demand functions for private and public transportation.** (a) The per-capita
 trip-generation rates of §2.7 in direction 1→2: the road demand function
 $`\gamma^{\mathrm{road}}(u,v)`$ by scenario (peak 0.30 /h at the baseline, 0.46 under
-disruption, 0.19 with the transit package, 0.23 but wider under demand management) and
+disruption, 0.19 with the transit package) and
 the rail demand function $`\gamma^{\mathrm{train}}(u,v)`$ (black, peak 0.36 /h, common to
 all scenarios). (b) The private demand these functions generate, people departing by car
 per hour, $`\vartheta_{12} D_{12} M`$: about 4 300 /h at the baseline peak, 6 300 under
-disruption, 2 100 with the transit package, 3 200 under demand management. (c) The public
+disruption, 2 100 with the transit package. (c) The public
 demand, people joining the station queue per hour, $`\mathrm{Dem}_{12} M`$: 2 700 /h at the
 baseline, 4 700 with the transit package, 460 under disruption. The realised flows in (b, c)
 peak around 07:00 although the functions in (a) peak at 08:00, because demand is the rate
 times the people still in the residential patch, which is drained as the morning goes on.
 (d) Daily person-trips demanded per capita by mode: 0.85 road and 0.52 rail at the baseline,
-0.41 and 0.88 with the transit package, 1.42 and 0.09 under disruption, 0.87 and 0.52 under
-demand management. Direction 2→1 mirrors 1→2 with the evening peak. In the two-class model
+0.41 and 0.88 with the transit package, 1.42 and 0.09 under disruption. Direction 2→1 mirrors 1→2 with the evening peak. In the two-class model
 (§2.11) the split between (b) and (c) is no longer imposed through $`\rho`$ but produced by
 the logit of each class.
  
@@ -638,7 +728,8 @@ elasticities, welfare features and the conservation check:
   emission–occupancy elasticity (0.95–0.99) and $`\ln\bar V = b_0 + b_1 \ln C`$ the
   speed–occupancy elasticity; the pooled fit stacks all scenarios; the cross-scenario
   regression $`\ln E^{\mathrm{daily}} = b_0 + b_1\ln\rho^{\mathrm{road}} + b_2\ln\Delta^{\mathrm{road}}`$
-  has one residual degree of freedom and is reported with its condition number.
+  is exactly identified with three scenarios (no residual degrees of freedom, $`R^2 = 1`$ by construction), so it is
+  reported with its condition number as a sensitivity indicator only, not as a test.
 * **Conservation** over the full run: maximum drift of both invariants, clock radius error
   and minimum state value, all written to `model_report.txt`.
 **Validation.** `test/reference_metrics_scipy.csv` was produced by an independent SciPy

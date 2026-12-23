@@ -1,11 +1,11 @@
 #!/usr/bin/env julia
 # =============================================================================
-#  scenarios_classes.jl — the four scenarios with two income classes and
+#  scenarios_classes.jl — the three scenarios with two income classes and
 #  endogenous mode choice (entry point)
 #  ---------------------------------------------------------------------------
 #  Re-uses the scenario table of scenarios.jl (service levels, congestion
 #  sensitivity, occupancy, emission factors) and adds, per scenario, the levers
-#  of the choice model: transit fare, parking charge and the transit-quality
+#  of the choice model: transit fare and the transit-quality
 #  shift of the mode constant.  Mode shares by class are outcomes.
 #
 #  Usage:   julia scripts/scenarios_classes.jl          # writes results/
@@ -23,12 +23,10 @@ include(joinpath(@__DIR__, "plots_classes.jl"))
 # Choice-model levers per scenario (merged after the table overrides).
 #   transit    — fare subsidy and a service-quality gain (reliability, comfort)
 #   disruption — unreliable service: transit constant lowered for both classes
-#   demandmgmt — congestion pricing through the parking charge
 const CHOICE_OVR = Dict(
     "baseline"   => NamedTuple(),
     "transit"    => (; fare = 2.5, dalpha = (0.5, 0.5)),
     "disruption" => (; dalpha = (-0.5, -0.5)),
-    "demandmgmt" => (; park = 10.0),
 )
 
 """

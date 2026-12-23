@@ -17,7 +17,7 @@
 #
 #  INCONVENIENCE FUNCTIONAL (the object this script is built around)
 #
-#      I_ijc = int_T [ dem_ijc(t) - brd_ijc(t) ]_+ dt         [person-trips/day]
+#      I_ijc = int_T [ dem_ijc(t) - brd_ijc(t) ]_+ dt         [people per day]
 #
 #  Because dQ/dt = dem - brd, I_ijc is *exactly* the total rise of the platform
 #  queue over the day: the cumulative number of travellers who wanted a train
@@ -546,7 +546,7 @@ mkp(ov) = merge(BASE, ov)
 """
     SCEN
 
-The four comparative regimes, as a `Vector{NamedTuple}`.
+The three comparative regimes, as a `Vector{NamedTuple}`.
 
 1. **Baseline commute** — unremarkable weekday; road is the default mode.
 2. **Transit-oriented** — rail capacity investment: more and bigger trains,
@@ -554,10 +554,6 @@ The four comparative regimes, as a `Vector{NamedTuple}`.
 3. **Rail disruption** — service cut to a skeleton and rail demand explicitly
    *reallocated to the road* (not silently vanished), with lower occupancy
    (solo driving) and higher congestion sensitivity.
-4. **Demand management** — congestion pricing / staggered hours: the road peak
-   is both lowered *and flattened* (`mR: 4 → 2`), rail base service raised.
-   This is the scenario that tests whether spreading demand in time beats
-   adding capacity.
 """
 const SCEN = [
     (name = "Baseline commute",  key = "baseline",  col = PAL[1],
@@ -576,13 +572,6 @@ const SCEN = [
            n0 = 2.0, nA = 2.0, kap = 1.2,
            grA = 0.135, bet12 = 18.0, bet21 = 16.0,
            the12 = 1.10, the21 = 1.10)),
-
-    (name = "Demand management", key = "demandmgmt", col = PAL[4],
-     ov = (rT1L = 0.50, rT1H = 0.22, rT2L = 0.50, rT2H = 0.22,
-           rR1L = 0.32, rR1H = 0.66, rR2L = 0.32, rR2H = 0.66,
-           n0 = 6.0, nA = 9.0, kap = 2.0,
-           grA = 0.070, mR = 2.0, mT = 2.5,
-           the12 = 1.45, the21 = 1.40)),
 ]
 
 
@@ -681,7 +670,7 @@ function deficit_windows(t::AbstractVector, dem::AbstractVector,
             end
 
             # --- zeroth and first moments of the shortfall --------------------
-            a  = trapz(ts, gs)                  # area      = person-trips deferred
+            a  = trapz(ts, gs)                  # area      = people deferred
             m1 = trapz(ts, ts .* gs)            # 1st moment = ∫ t g dt
             kk = argmax(gs)
 
@@ -762,7 +751,7 @@ transient decays at rate `≈ min(μ_T, γ) ≈ 0.1 h⁻¹`, so residuals are `O
 `que` (platform load [people]).
 
 **Inconvenience** — the object of interest
-* `inc`    : `I_{ijc} = ∫[dem-brd]_+ dt` [person-trips/day], read directly off
+* `inc`    : `I_{ijc} = ∫[dem-brd]_+ dt` [people per day], read directly off
   the `D` accumulator states, hence exact;
 * `incpc`  : the same, *per capita of the stratum* — the only form in which the
   two income classes are comparable, since `w_L ≠ w_H`;
@@ -905,44 +894,51 @@ end
 
 **Figure 1 — definition of the inconvenience metric.**
 
-Panel (a): demand, realised boarding and scheduled seat capacity for one
-direction of one scenario, with the region `{dem > brd}` shaded.  The shading is
-produced by `fillrange = min(dem,brd)`, which collapses to zero thickness
-automatically wherever boarding meets demand, so no masking is needed.  The
-crossing times `t0`, `t1` are drawn as vertical rules, the worst-shortfall
-instant `tpk` as a marker, and the centroid `tbar` as a dotted rule.
+Panel (a): total demand (both income classes) and the scheduled seat capacity
+`K(t)` for corridor 1→2, with every region `{dem > K}` shaded.  Seats are what
+limit the train, and both classes share them, so the comparison is total demand
+against `K`.  The shading is produced by `fillrange = min(dem,K)`, which collapses
+to zero thickness wherever seats suffice, so no masking is needed.  The crossing
+times `t0`, `t1` of each region are drawn as vertical rules (labels below the
+axis) and the worst-shortfall instant `tpk` as a marker.
 
-Panel (b): the integrand `[dem-brd]_+` (left axis) against its running integral
-`D(t) = ∫_0^t [dem-brd]_+` (right axis, `twinx`).  The plateau of `D` is the
-reported metric; the width of its rise is the window `[t0,t1]`.
+Panel (b): the integrand `[dem-K]_+` (left axis) against its running integral
+`D(t) = ∫_0^t [dem-K]_+` (right axis, `twinx`).  The plateau of `D` is the
+reported metric, the sum over all regions; the centroid `tbar` of each region
+is drawn as a dash-dot rule.
 """
 function fig_concept(d, s)
-    h = d.hod; c = 1                                  # column 1 = 1->2, low income
-    dem = d.dem[:, c]; brd = d.brd[:, c]
-    lo  = min.(dem, brd)                              # lower envelope of the band
-    W   = d.win[c]
+    h = d.hod
+    dem = d.dem[:, 1] .+ d.dem[:, 2]                  # total demand 1->2 (both classes share the seats)
+    cap = d.cap[:, 1]                                 # scheduled seat capacity 1->2 [people/h]
+    lo  = min.(dem, cap)                              # lower envelope of the band
+    W   = deficit_windows(h, dem, cap)                # every region where dem > K
     A   = sum(w.area for w in W; init = 0.0)
+    fmtn(x) = replace(@sprintf("%.0f", x), r"(?<=\d)(?=(\d{3})+$)" => ",")
+    hhmm(t) = (m = round(Int, 60 * mod(t, 24)); @sprintf("%02d:%02d", m ÷ 60, m % 60))
+    ymaxa = 1.04 * maximum(dem)
 
     pa = plot(h, dem; lw = 2.2, c = :grey35, label = "demand  dem(t)",
               xlabel = "hour of day", ylabel = "people / h",
-              title = "(a) inconvenience = shaded area,  I = $(@sprintf("%.0f", A)) trips/day",
-              xlim = (0, 24), xticks = 0:4:24, legend = :topright)
+              title = "(a) shaded area:  I = $(fmtn(A)) people",
+              xlim = (0, 24), xticks = 0:4:24, ylim = (-0.09 * ymaxa, ymaxa),
+              yticks = 0:1000:floor(Int, ymaxa), legend = :topright)
     plot!(pa, h, dem; fillrange = lo, fillalpha = 0.30, fillcolor = s.col,
-          lw = 0, linealpha = 0, label = "unmet demand  [dem - brd]₊")
-    plot!(pa, h, brd; lw = 2.4, c = s.col, label = "boarding  brd(t)")
-    plot!(pa, h, d.cap[:, c]; lw = 1.6, ls = :dash, c = :black,
-          label = "seat capacity  K(t)")
+          lw = 0, linealpha = 0, label = "unmet demand  [dem - K]₊")
+    plot!(pa, h, cap; lw = 2.2, ls = :dash, c = :black, label = "seat capacity  K(t)")
     for w in W                                        # crossing times = the x-values
         vline!(pa, [w.t0, w.t1]; lw = 1.2, ls = :dot, c = :grey20, label = "")
         scatter!(pa, [w.tpk], [dem[argmin(abs.(h .- w.tpk))]];
-                 m = :circle, ms = 4, c = s.col, label = "")
-        annotate!(pa, w.t0, 0.93 * maximum(dem),
-                  text(@sprintf("t₀=%.2f", w.t0), 10, :right, :grey20))
-        annotate!(pa, w.t1, 0.84 * maximum(dem),
-                  text(@sprintf("t₁=%.2f", w.t1), 10, :left, :grey20))
+                 m = :circle, ms = 5, c = s.col, label = "worst instant")
+        # crossing labels sit in the empty strip below y = 0 (no curve passes there),
+        # to the right of their rule
+        annotate!(pa, w.t0 + 0.25, -0.045 * ymaxa,
+                  text("t₀ = $(hhmm(w.t0))", 11, :left, :grey15))
+        annotate!(pa, w.t1 + 0.25, -0.045 * ymaxa,
+                  text("t₁ = $(hhmm(w.t1))", 11, :left, :grey15))
     end
 
-    g  = max.(dem .- brd, 0.0)                        # the integrand itself
+    g  = max.(dem .- cap, 0.0)                        # the integrand itself
     Dc = similar(g); Dc[1] = 0.0                      # running integral D(t)
     @inbounds for k in 2:length(g)
         Dc[k] = Dc[k - 1] + 0.5 * (g[k] + g[k - 1]) * (h[k] - h[k - 1])
@@ -950,22 +946,27 @@ function fig_concept(d, s)
     pb = plot(h, g; lw = 2.0, c = s.col, fillrange = 0, fillalpha = 0.25,
               xlabel = "hour of day", ylabel = "shortfall [people/h]",
               title = "(b) integrand and its running integral",
-              xlim = (0, 24), xticks = 0:4:24, label = "[dem - brd]₊", legend = :topleft)
+              xlim = (0, 24), xticks = 0:4:24, ylim = (0, 1.15 * maximum(g)),
+              label = "integrand, left axis", legend = :bottomright)
     for w in W
         vline!(pb, [w.tbar]; lw = 1.4, ls = :dashdot, c = :grey20,
-               label = @sprintf("centroid t̄ = %.2f h", w.tbar))
+               label = "centroid t̄ = $(hhmm(w.tbar))")
     end
+    plot!(pb, [NaN], [NaN]; lw = 2.2, ls = :dash, c = :black,        # legend entry for D(t)
+          label = "D(t), right axis")
     pb2 = twinx(pb)
-    plot!(pb2, h, Dc; lw = 2.2, ls = :dash, c = :black,
-          ylabel = "cumulative D(t) [trips]", label = "")
-    return plot(pa, pb; layout = (1, 2), size = (1280, 470), left_margin = 6Plots.mm,
-                bottom_margin = 6Plots.mm)
+    plot!(pb2, h, Dc; lw = 2.2, ls = :dash, c = :black, label = "", legend = false,
+          ylabel = "cumulative D(t) [people]", ylim = (0, 1.15 * A),
+          yticks = 0:4000:floor(Int, 1.15 * A), yformatter = fmtn)
+    annotate!(pb2, 23.7, 1.015 * A, text("D(24 h) = I = $(fmtn(A))", 11, :right, :bottom, :black))
+    return plot(pa, pb; layout = (1, 2), size = (1320, 470), left_margin = 6Plots.mm,
+                bottom_margin = 6Plots.mm, right_margin = 9Plots.mm)
 end
 
 """
     fig_scenarios(R) -> Plots.Plot
 
-**Figure 2 — the metric across all four scenarios and both income strata.**
+**Figure 2 — the metric across all three scenarios and both income strata.**
 
 A 2×2 grid, one panel per scenario, each showing total demand and total
 boarding for the `1→2` direction with the shortfall *decomposed by stratum* as
@@ -990,19 +991,19 @@ function fig_scenarios(R)
                  xlabel = "hour of day", ylabel = "people / h",
                  title = "($(Char(96+i))) $(s.name)",
                  xlim = (0, 24), xticks = 0:4:24, ylim = (0, 1.05 * ymax),
-                 legend = (i == 1 ? :topright : false))
+                 legend = (i == 1 ? :right : false))
         plot!(p, h, gL .+ gH; fillrange = gL, fillalpha = 0.28, lw = 0, c = s.col,
               label = "shortfall, high income")
         plot!(p, h, demT; lw = 2.0, c = :grey35, label = "total demand")
         plot!(p, h, brdT; lw = 2.0, ls = :dash, c = :black, label = "total boarding")
-        txt = @sprintf("I_L = %.0f   I_H = %.0f trips/day\n[t₀,t₁] = [%.1f, %.1f] h",
+        txt = @sprintf("I_L = %.0f   I_H = %.0f people\n[t₀,t₁] = [%.1f, %.1f] h",
                        R[s.key].d.inc[1], R[s.key].d.inc[2],
                        R[s.key].d.t0[1], R[s.key].d.t1[1])
         annotate!(p, 23.3, 0.92 * ymax, text(txt, 10, :right, :grey20))
         push!(ps, p)
     end
-    return plot(ps...; layout = (2, 2), size = (1280, 820),
-                left_margin = 6Plots.mm, bottom_margin = 6Plots.mm)
+    return plot(ps...; layout = (1, length(SCEN)), size = (1800, 600),
+                left_margin = 12Plots.mm, bottom_margin = 10Plots.mm, top_margin = 4Plots.mm, right_margin = 4Plots.mm)
 end
 
 """
@@ -1038,7 +1039,7 @@ function fig_alternatives(R)
     # not reliably per-datum in Plots.jl); solid = low income, faded = high.
     xs = collect(1:nS)
     pa = plot(; xticks = (xs, nm), xrotation = 18, xlim = (0.4, nS + 0.6),
-              ylabel = "deferred trips / day", title = "(a) absolute burden",
+              ylabel = "people deferred / day", title = "(a) absolute burden",
               legend = :topleft)
     for i in 1:nS
         bar!(pa, [xs[i] - 0.19], [incL[i]]; bar_width = 0.36, c = cl[i],
@@ -1098,8 +1099,8 @@ function fig_alternatives(R)
 
     # ---- (e) trade-off scatter: emissions vs inconvenience -----------------
     ex = [R[k].d.co2 / 1000 for k in ks]                  # tonnes CO2 / day
-    ey = [sum(R[k].d.inc) for k in ks]                     # trips deferred / day
-    pe = plot(; xlabel = "CO₂ [t / day]", ylabel = "deferred trips / day",
+    ey = [sum(R[k].d.inc) for k in ks]                     # people deferred per day
+    pe = plot(; xlabel = "CO₂ [t / day]", ylabel = "people deferred / day",
               title = "(e) policy trade-off plane", legend = false)
     for i in 1:nS                      # down-left is better on both axes
         scatter!(pe, [ex[i]], [ey[i]]; m = :circle, ms = 9, c = cl[i], label = "")
@@ -1252,7 +1253,7 @@ minimum-norm least-squares solution is the honest one.
 
 `b1`, `b2` read directly as elasticities: a 1 % rise in scheduled seat-hours
 changes the deferred-trip count by `b1` %.  `r2` is reported alongside, and the
-condition number `cond` warns when the four scenarios are too collinear to
+condition number `cond` warns when the three scenarios are too collinear to
 identify the two slopes separately.
 """
 function elasticities(R)
@@ -1294,7 +1295,7 @@ function report(R, el; outdir = OUT)
         println(io)
         println(io, "STATE DIMENSION      : ", NY)
         println(io, "ANALYSIS WINDOW      : day 5 (t ∈ [96,120] h), 4 days burn-in")
-        println(io, "METRIC               : I = ∫ [dem(t) - brd(t)]_+ dt   [trips/day]")
+        println(io, "METRIC               : I = ∫ [dem(t) - brd(t)]_+ dt   [people per day]")
         println(io, "                       accumulated as ODE states 21–24 (exact)")
         println(io)
         for s in SCEN
@@ -1376,7 +1377,7 @@ function main(; outdir = OUT)
         sol = solve_scn(p; days = 5, dt = 0.01)
         d   = diagnostics(sol, p; day = 4)
         R[s.key] = (; s, p, sol, d)
-        @printf("  %-20s  I_tot = %8.0f trips/day   CO2 = %8.0f kg/day   drift = %.1e\n",
+        @printf("  %-20s  I_tot = %8.0f people   CO2 = %8.0f kg/day   drift = %.1e\n",
                 s.name, sum(d.inc), d.co2, max(d.dpop, d.dveh))
     end
 

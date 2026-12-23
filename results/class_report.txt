@@ -1,6 +1,6 @@
 ==============================================================================
 Two-patch model with two income classes and endogenous mode choice
-generated 2026-12-21 16:38:52  |  Julia 1.12.3
+generated 2026-12-23 11:01:52  |  Julia 1.12.3
 ==============================================================================
 
 CLASSES (V_gm = alpha_gm - betaC_g C_m - betaT_g T_m; adaptive s' = lambda (p - s))
@@ -35,15 +35,6 @@ SCENARIO 'disruption' — Rail disruption   (fare 3.0 $, park 4.0 $, dalpha (-0.
   lower income      0.858    0.565    0.293      34.1    0.770    -10.27      51.1      6.63      3.12
   conservation: people drift 1.6e-15 / 1.4e-15, fleet drift 1.7e-15 / 1.5e-15, min state 0.0e+00, retcode Success
 
-------------------------------------------------------------------------------
-SCENARIO 'demandmgmt' — Demand management   (fare 3.0 $, park 10.0 $, dalpha (0.0, 0.0))
-------------------------------------------------------------------------------
-  CO2 [kg/day] road     143547  rail      41716  total     185263 | aggregate car share 0.596 | Vmin 66.9 / 68.0 mi/h | max wait 34 / 40 min
-  class           trips/c     road     rail     rail%      s12   CS $/tr  min/trip   $/cap/d   kgCO2/c
-  higher income     1.093    0.897    0.196      17.9    0.856     11.67      20.5     11.41      3.42
-  lower income      1.190    0.545    0.645      54.2    0.515     -7.08      41.2      8.51      2.86
-  conservation: people drift 1.1e-15 / 1.4e-15, fleet drift 1.1e-15 / 8.9e-16, min state 0.0e+00, retcode Success
-
 ==============================================================================
 DISTRIBUTIONAL COMPARISON relative to 'baseline' (per class)
 ==============================================================================
@@ -52,5 +43,3 @@ DISTRIBUTIONAL COMPARISON relative to 'baseline' (per class)
   transit      lower income           3.85        -2.32         -0.9        -0.96
   disruption   higher income         -4.15         1.79         -2.7         0.91
   disruption   lower income          -4.79         0.36         10.8         0.10
-  demandmgmt   higher income         -2.43         3.86         -0.8        -0.04
-  demandmgmt   lower income          -1.59         2.24          0.9        -0.16
